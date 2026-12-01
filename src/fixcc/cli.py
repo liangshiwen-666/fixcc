@@ -50,12 +50,26 @@ def _split_command(argv: Sequence[str]) -> Tuple[List[str], List[str]]:
 
 
 def _build_command(args: argparse.Namespace) -> List[str]:
+    """Build the compiler command line.
+
+    Three shapes are supported::
+
+        fixcc a.c                     -> gcc -fsyntax-only a.c
+        fixcc -O2 -c a.c              -> gcc -O2 -c a.c      (pass-through)
+        fixcc -- gcc -o app a.c       -> gcc -o app a.c      (explicit)
+    """
     if args.command:
         command = list(args.command)
     else:
+        extra = list(args.extra)
         if not args.files:
             raise FixCcError("no input files; pass files or use `-- <compiler command>`")
-        command = [args.compiler, "-fsyntax-only", *args.files]
+        if extra:
+            # The user is driving the compiler: forward every unknown flag and
+            # drop -fsyntax-only, which would conflict with -o / -c.
+            command = [args.compiler, *extra, *args.files]
+        else:
+            command = [args.compiler, "-fsyntax-only", *args.files]
 
     if args.inject and not args.no_inject:
         base = os.path.basename(command[0]).lower()
@@ -125,11 +139,16 @@ def build_parser() -> argparse.ArgumentParser:
             "yes / no / edit prompt."
         ),
         epilog=(
+            "fixcc is a compiler wrapper: flags it does not know are passed\n"
+            "straight through to the compiler.\n"
+            "\n"
             "examples:\n"
-            "  fixcc main.c                      # compile with gcc, then ask\n"
-            "  fixcc -- gcc -fopenmp -c main.c   # use your own command\n"
-            "  fixcc --yes main.c                # accept every suggestion\n"
-            "  fixcc --dry-run --diff main.c     # preview only, write nothing\n"
+            "  fixcc main.c                      # syntax-check, then ask\n"
+            "  fixcc -O2 -c main.c               # your own flags, still asks\n"
+            "  fixcc -o app main.c               # build, then ask\n"
+            "  fixcc -- gcc -fopenmp -c main.c   # explicit command\n"
+            "  fixcc --yes main.c                # accept everything\n"
+            "  fixcc --dry-run --diff main.c     # preview only\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -155,7 +174,16 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-color", dest="color", action="store_false", help="disable colour")
     parser.add_argument("--json", action="store_true", help="print a JSON report and exit")
     parser.add_argument(
-        "--verify", action="store_true", help="re-run the compiler after applying"
+        "--verify",
+        action="store_true",
+        default=True,
+        help="re-run the compiler after applying (default)",
+    )
+    parser.add_argument(
+        "--no-recheck",
+        dest="no_recheck",
+        action="store_true",
+        help="do not re-run the compiler after applying",
     )
     parser.add_argument("--compiler", default="gcc", help="compiler for the default command")
     parser.add_argument(
@@ -192,9 +220,11 @@ def _harden_streams() -> None:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = build_parser()
     head, command = _split_command(sys.argv[1:] if argv is None else argv)
-    args = parser.parse_args(head)
+    args, extra = parser.parse_known_args(head)
     # Always present: an empty list means "use the default compiler command".
     args.command = command
+    # Unknown flags are forwarded to the compiler (fixcc is a cc wrapper).
+    args.extra = extra
     _harden_streams()
 
     if args.yes and args.no:
@@ -269,13 +299,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if result.backups:
             sys.stdout.write("fixcc: backup at " + ", ".join(result.backups) + "\n")
 
-        if args.verify and not args.dry_run:
-            verify_command = [part for part in command if not part.startswith("-fdiagnostics-format")]
-            new_returncode, new_output = _run(verify_command)
+        # The first compile failed, so re-run the command after patching:
+        # a wrapper that leaves you without a binary is not much of a wrapper.
+        if not args.dry_run and not args.no_recheck:
+            recheck = [part for part in command if not part.startswith("-fdiagnostics-format")]
+            new_returncode, new_output = _run(recheck)
             remaining, _ = parse_auto(new_output)
-            sys.stdout.write(
-                f"fixcc: recheck exited {new_returncode}, {len(remaining)} diagnostic(s) left\n"
-            )
+            if new_returncode == 0:
+                sys.stdout.write(
+                    f"fixcc: recheck ok, {len(remaining)} diagnostic(s) left\n"
+                )
+            else:
+                sys.stdout.write(
+                    f"fixcc: recheck exited {new_returncode}, "
+                    f"{len(remaining)} diagnostic(s) left\n"
+                )
 
         return EXIT_OK if args.dry_run else EXIT_APPLIED
 

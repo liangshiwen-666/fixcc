@@ -90,16 +90,26 @@ It installs nothing globally and needs no network: the launcher just runs
 ## Usage
 
 ```bash
-fixcc main.c                          # compile with gcc, then ask per suggestion
+fixcc main.c                          # syntax-check, then ask per suggestion
 fixcc a.c b.c                         # several files at once
-fixcc -- gcc -fopenmp -c main.c       # your own compiler command
+fixcc -O2 -c main.c                   # your own flags - passed straight to gcc
+fixcc -o app main.c                   # build, then ask
+fixcc -- gcc -fopenmp -c main.c       # explicit compiler command
 fixcc --yes main.c                    # accept everything (non-interactive)
 fixcc --no main.c                     # show what would change, change nothing
 fixcc --dry-run --diff main.c         # preview the unified diff only
 fixcc --only=all main.c               # also non-spelling fixits (`;`, `)`, ...)
 fixcc --json main.c                   # machine-readable report, for agents/CI
-fixcc --verify main.c                 # recompile afterwards and report what is left
+fixcc --no-recheck main.c             # do not re-run the compiler afterwards
 ```
+
+fixcc is a **compiler wrapper**: any flag it does not recognise (`-O2`, `-c`,
+`-o`, `-I`, `-D`, `-lm`, ...) is forwarded to the compiler untouched. When you
+pass such a flag, `-fsyntax-only` is dropped so the real build happens.
+
+After applying fixes, fixcc **re-runs the compiler automatically** — a wrapper
+that leaves you without a binary is not much of a wrapper. The recheck line
+reports the new exit code and how many diagnostics are left.
 
 ### Keys at the prompt
 

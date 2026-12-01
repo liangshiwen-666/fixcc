@@ -14,10 +14,19 @@ from unittest import mock
 
 from helpers import fixture  # noqa: F401  (path bootstrap)
 
-from fixcc.cli import EXIT_APPLIED, EXIT_OK, main, _split_command as split_command
+from fixcc.cli import (
+    EXIT_APPLIED,
+    EXIT_OK,
+    _build_command as build_command,
+    _split_command as split_command,
+    build_parser,
+    main,
+)
 
-#: Some CI images have no GCC; those tests are skipped rather than failed.
+#: MinGW's cc1.exe cannot open files whose path is not valid in the ANSI
+#: codepage, so a build test is meaningless under a non-ASCII temp directory.
 HAVE_GCC = shutil.which("gcc") is not None
+ASCII_TEMP = tempfile.gettempdir().isascii()
 
 
 def run(argv):
@@ -49,6 +58,51 @@ class SplitCommandTest(unittest.TestCase):
         head, command = split_command(["a.c", "b.c"])
         self.assertEqual(head, ["a.c", "b.c"])
         self.assertEqual(command, [])
+
+
+class PassThroughTest(unittest.TestCase):
+    """fixcc is a compiler wrapper: unknown flags go to the compiler."""
+
+    def _build(self, argv):
+        parser = build_parser()
+        args, extra = parser.parse_known_args(argv)
+        args.command = []
+        args.extra = extra
+        return build_command(args)
+
+    def test_default_syntax_checks_only(self):
+        self.assertEqual(
+            self._build(["a.c"]),
+            ["gcc", "-fdiagnostics-format=json", "-fsyntax-only", "a.c"],
+        )
+
+    def test_unknown_flags_are_forwarded(self):
+        self.assertEqual(
+            self._build(["-O2", "-c", "a.c"]),
+            ["gcc", "-fdiagnostics-format=json", "-O2", "-c", "a.c"],
+        )
+
+    def test_output_flag_is_forwarded(self):
+        self.assertEqual(
+            self._build(["-o", "app", "a.c"]),
+            ["gcc", "-fdiagnostics-format=json", "-o", "app", "a.c"],
+        )
+
+    def test_include_flag_is_forwarded(self):
+        self.assertEqual(
+            self._build(["-I", "inc", "a.c"]),
+            ["gcc", "-fdiagnostics-format=json", "-I", "inc", "a.c"],
+        )
+
+    def test_explicit_command_wins(self):
+        parser = build_parser()
+        head, command = split_command(["--", "gcc", "-o", "app", "a.c"])
+        args, extra = parser.parse_known_args(head)
+        args.command = command
+        args.extra = extra
+        self.assertEqual(
+            build_command(args), ["gcc", "-fdiagnostics-format=json", "-o", "app", "a.c"]
+        )
 
 
 class JsonReportTest(unittest.TestCase):
@@ -83,6 +137,20 @@ class JsonReportTest(unittest.TestCase):
         self.assertEqual(code, EXIT_OK)
         self.assertIn("could not parse compiler output", err)
         self.assertIn("-v", err)
+
+    @unittest.skipUnless(HAVE_GCC and ASCII_TEMP, "needs gcc and an ASCII temp path")
+    def test_builds_the_binary_after_fixing(self):
+        """A wrapper must leave you with a binary, not just a patched file."""
+        with tempfile.TemporaryDirectory() as folder:
+            source = os.path.join(folder, "a.c")
+            shutil.copyfile(fixture("undeclared.c"), source)
+            output = os.path.join(folder, "app")
+            code, out, _ = run(["--yes", "--no-backup", "-o", output, source])
+            produced = output if os.path.isfile(output) else output + ".exe"
+            self.assertTrue(os.path.isfile(produced), out)
+        self.assertEqual(code, EXIT_APPLIED)
+        self.assertIn("recheck ok", out)
+        self.assertIn("0 diagnostic(s) left", out)
 
     @unittest.skipUnless(HAVE_GCC, "gcc not available")
     def test_spelling_filter_hints_at_only_all(self):
