@@ -85,6 +85,18 @@ class CustomValueTest(unittest.TestCase):
         self.assertIsNone(prompter.last_custom)
 
 
+class InsertionTest(unittest.TestCase):
+    def test_edit_is_refused_for_an_insertion(self):
+        source = SourceFile("a.c", b"int y = 1\n")
+        diagnostic = Diagnostic("error", "expected ';'", "a.c", 1, 9)
+        fixit = FixIt(span=Span("a.c", 1, 9, 0), text=";")
+        turn = Turn(diagnostic=diagnostic, fixit=fixit, source=source)
+        decision, prompter, output = ask("e\ny\n", turn=turn)
+        self.assertIs(decision, Decision.ACCEPT)
+        self.assertIn("inserts text", output)
+        self.assertIsNone(prompter.last_custom)
+
+
 class NonInteractiveTest(unittest.TestCase):
     def test_policy_yes_accepts_without_blocking(self):
         turn = make_turn()

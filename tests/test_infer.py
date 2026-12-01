@@ -154,6 +154,37 @@ class EnrichTest(unittest.TestCase):
         result = enrich([diagnostic], [path])
         self.assertEqual(result[0].fixits, [])
 
+    def test_unknown_type_name_with_stray_prefix(self):
+        """`nmeint` is `int` with a prefix; no edit distance finds that."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = write(folder, "t.c", "nmeint main(void) { return 0; }\n")
+            diagnostic = Diagnostic(
+                kind="error",
+                message="unknown type name ‘nmeint’",
+                file=path,
+                line=1,
+                byte_column=1,
+            )
+            enrich([diagnostic], [path])
+            fixit = diagnostic.fixits[0]
+            self.assertEqual(fixit.text, "int")
+            self.assertEqual(fixit.origin, "inferred")
+            source = SourceFile.load(path)
+            start, end = fixit.span.resolve(source)
+            self.assertEqual(source.data[start:end], b"nmeint")
+
+    def test_unknown_type_without_a_keyword_is_skipped(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = write(folder, "t.c", "wibble main(void) { return 0; }\n")
+            diagnostic = Diagnostic(
+                kind="error",
+                message="unknown type name ‘wibble’",
+                file=path,
+                line=1,
+                byte_column=1,
+            )
+            self.assertEqual(enrich([diagnostic], [path])[0].fixits, [])
+
     def test_same_file_wins_over_another_file(self):
         with tempfile.TemporaryDirectory() as folder:
             target = write(folder, "t.c", "int name = 0;\nint ame = 1;\n")

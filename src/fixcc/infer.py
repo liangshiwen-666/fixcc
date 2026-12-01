@@ -36,6 +36,20 @@ _DECLARATION_RE = re.compile(
 
 _IDENTIFIER_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
+#: Type keywords, longest first so ``unsigned`` wins over ``signed``.
+_TYPE_KEYWORDS = (
+    "unsigned",
+    "signed",
+    "double",
+    "float",
+    "void",
+    "char",
+    "int",
+    "long",
+    "short",
+    "bool",
+)
+
 #: Messages that name a missing identifier, in GCC/Clang/MSVC wording.
 _MISSING_PATTERNS = (
     re.compile(
@@ -160,6 +174,24 @@ def enrich(
         if not target:
             continue
 
+        # A misspelled type is usually a keyword with a stray prefix or suffix
+        # (``nmeint`` -> ``int``), which no edit distance would find.
+        if diagnostic.message.lower().startswith("unknown type name"):
+            for keyword in _TYPE_KEYWORDS:
+                if target.endswith(keyword) and target != keyword:
+                    _attach(
+                        diagnostic,
+                        Declaration(
+                            diagnostic.file,
+                            diagnostic.line,
+                            diagnostic.byte_column,
+                            len(target.encode("utf-8")),
+                            keyword,
+                        ),
+                    )
+                    break
+            continue
+
         pool: List[Declaration] = []
         for path in paths:
             if path not in cache:
@@ -172,25 +204,29 @@ def enrich(
         if not candidates:
             continue
         same_file = [c for c in candidates if c.path == diagnostic.file]
-        best = (same_file or candidates)[0]
-
-        try:
-            source = SourceFile.load(diagnostic.file)
-        except OSError:
-            continue
-        length = identifier_length(source, diagnostic.line, diagnostic.byte_column)
-        if not length:
-            continue
-
-        diagnostic.fixits.append(
-            FixIt(
-                span=Span(diagnostic.file, diagnostic.line, diagnostic.byte_column, length),
-                text=best.name,
-                origin="inferred",
-            )
-        )
-        if "did you mean" not in diagnostic.message.lower():
-            diagnostic.message = (
-                f"{diagnostic.message.rstrip('?')}; did you mean '{best.name}'?"
-            )
+        _attach(diagnostic, (same_file or candidates)[0])
     return list(diagnostics)
+
+
+def _attach(diagnostic: Diagnostic, best: Declaration) -> bool:
+    """Append an inferred fixit to ``diagnostic``. Returns ``False`` if unsafe."""
+    try:
+        source = SourceFile.load(diagnostic.file)
+    except OSError:
+        return False
+    length = identifier_length(source, diagnostic.line, diagnostic.byte_column)
+    if not length:
+        return False
+
+    diagnostic.fixits.append(
+        FixIt(
+            span=Span(diagnostic.file, diagnostic.line, diagnostic.byte_column, length),
+            text=best.name,
+            origin="inferred",
+        )
+    )
+    if "did you mean" not in diagnostic.message.lower():
+        diagnostic.message = (
+            f"{diagnostic.message.rstrip('?')}; did you mean '{best.name}'?"
+        )
+    return True

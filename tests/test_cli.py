@@ -252,8 +252,9 @@ class JsonReportTest(unittest.TestCase):
     def test_spelling_filter_hints_at_only_all(self):
         code, out, _ = run([fixture("missing_semicolon.c")])
         self.assertEqual(code, EXIT_OK)
-        self.assertIn("no applicable fixits", out)
+        self.assertIn("none fixable", out)
         self.assertIn("--only=all", out)
+        self.assertIn("no candidate found", out)
 
 
 class DryRunTest(unittest.TestCase):

@@ -51,7 +51,7 @@ _BANNER = (
 _HELP = (
     "  y  apply this suggestion\n"
     "  n  skip it (leave the code untouched)\n"
-    "  e  type your own replacement value\n"
+    "  e  type your own replacement value (not for insertions)\n"
     "  a  apply this and every remaining suggestion\n"
     "  q  stop now, keep what was already applied\n"
     "  ?  show this help\n"
@@ -179,6 +179,15 @@ class Prompter:
                 self._write("  apply? ")
                 continue
             if choice in ("e", "edit"):
+                if turn.fixit.is_insertion:
+                    # Inserting at the caret would corrupt the line, so a
+                    # custom value makes no sense here.
+                    self._write(
+                        "  this suggestion inserts text, so there is nothing to\n"
+                        "  replace: use y to insert it or n to skip\n"
+                    )
+                    self._write("  apply? ")
+                    continue
                 value = self._read_custom(turn)
                 if value is None:
                     self._write("  apply? ")

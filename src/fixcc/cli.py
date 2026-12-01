@@ -503,13 +503,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
             questions = _select(diagnostics, args.only)
             if not questions:
-                sys.stdout.write(
-                    f"fixcc: {len(diagnostics)} diagnostic(s), no applicable fixits "
-                    f"(parser: {parser_name})"
-                )
-                if args.only == "spelling":
-                    sys.stdout.write("; try --only=all")
-                sys.stdout.write("\n")
+                _report_unfixable(diagnostics, args, parser_name)
                 return EXIT_APPLIED if applied_total else EXIT_OK
 
             sources = _load_sources([fixit.span.file for _, fixit in questions])
@@ -592,6 +586,36 @@ def _interact(
         elif decision is Decision.QUIT:
             break
     return accepted
+
+
+def _report_unfixable(diagnostics, args, parser_name: str) -> None:
+    """Explain why nothing was offered, and what to try next."""
+    total_fixits = sum(len(d.fixits) for d in diagnostics)
+
+    if total_fixits and args.only == "spelling":
+        sys.stdout.write(
+            f"fixcc: {len(diagnostics)} diagnostic(s), "
+            f"{total_fixits} fixit(s) hidden by --only=spelling\n"
+        )
+        sys.stdout.write("  try: fixcc --only=all ...\n")
+        return
+
+    sys.stdout.write(
+        f"fixcc: {len(diagnostics)} diagnostic(s), none fixable "
+        f"(parser: {parser_name})\n"
+    )
+    for diagnostic in diagnostics[:5]:
+        sys.stdout.write(f"  {diagnostic.location()}: {diagnostic.message}\n")
+    if len(diagnostics) > 5:
+        sys.stdout.write(f"  ... and {len(diagnostics) - 5} more\n")
+
+    hints = []
+    if args.only == "spelling":
+        hints.append("--only=all")
+    if not args.no_infer and args.max_distance < 4:
+        hints.append(f"--max-distance {args.max_distance + 2}")
+    if hints:
+        sys.stdout.write("  no candidate found; try " + " ".join(hints) + "\n")
 
 
 def _report(result, skipped: int, total: int) -> None:
