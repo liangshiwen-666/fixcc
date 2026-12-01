@@ -16,7 +16,7 @@
 struct point { int x; int y; };
 
 /* 04 —— 类型名拼错：nmeint 以关键字 int 结尾 */
-int type_typo(void)
+nmeint type_typo(void)
 {
     return 0;
 }
@@ -29,14 +29,14 @@ int f2(int n)
 
 int call_typo(void)
 {
-    return f2(1);
+    return f(1);
 }
 
 /* 03 —— 结构体成员名拼错：xx -> x */
 int member_typo(void)
 {
     struct point p = {1, 2};
-    return p.x + p.y;
+    return p.xx + p.y;
 }
 
 /* 01 —— 未声明变量（距离 1）：ame -> name */
@@ -44,8 +44,8 @@ int member_typo(void)
 int var_typo(void)
 {
     int name = 0;
-    name += 1;
-    name += 2;
+    ame += 1;
+    nxxx += 2;
     return name;
 }
 

@@ -535,13 +535,62 @@ def _report_empty(parser_name: str, returncode: int, output: str, args, rounds: 
     return EXIT_OK
 
 
+def _prepare(
+    diagnostics: List[Diagnostic], args: argparse.Namespace
+) -> List[Diagnostic]:
+    """Run the inference and advice layers over freshly parsed diagnostics."""
+    candidates = _source_candidates(args)
+    if diagnostics and not args.no_infer:
+        diagnostics = enrich(diagnostics, candidates, args.max_distance)
+    if diagnostics and not args.no_advice:
+        diagnostics = advise(diagnostics, _load_existing(candidates))
+    return diagnostics
+
+
+def _ask(
+    questions: Sequence[Tuple[Diagnostic, FixIt]], args: argparse.Namespace
+) -> List[Tuple[SourceFile, FixIt]]:
+    """Prompt for each question and return the accepted edits."""
+    sources = _load_sources([fixit.span.file for _, fixit in questions])
+    accept_all = args.yes or (args.dry_run and not sys.stdin.isatty())
+    if accept_all:
+        return [(sources[f.span.file], f) for _, f in questions]
+    if args.no:
+        return []
+    return _interact(questions, sources, args)
+
+
+def _apply(
+    accepted: Sequence[Tuple[SourceFile, FixIt]],
+    questions: Sequence[Tuple[Diagnostic, FixIt]],
+    args: argparse.Namespace,
+) -> int:
+    """Write the accepted edits (or preview them) and report. Returns fixes applied."""
+    if args.diff or args.dry_run:
+        originals = {source.path: source.original for source, _ in accepted}
+        for path, new_bytes in _simulate(accepted).items():
+            sys.stdout.write(render_diff(originals[path], new_bytes, path))
+    if not accepted:
+        if not sys.stdin.isatty() and not (args.yes or args.no):
+            sys.stdout.write(
+                "fixcc: nothing applied (no terminal detected; "
+                "use --yes to accept or --dry-run to preview)\n"
+            )
+        else:
+            sys.stdout.write("fixcc: nothing applied\n")
+        return 0
+    result = apply_fixits(accepted, backup=args.backup, dry_run=args.dry_run)
+    _report(result, skipped=len(questions) - len(accepted), total=len(questions))
+    return result.total
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = build_parser()
     head, command = _split_command(sys.argv[1:] if argv is None else argv)
     args, extra = parser.parse_known_args(head)
     # Always present: an empty list means "use the default compiler command".
     args.command = command
-    # Unknown flags are forwarded to the compiler (fixcc is a cc wrapper).
+    # Unknown flags are forwarded to the compiler.
     args.extra = extra
     _harden_streams()
     _apply_config(args)
@@ -559,12 +608,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     try:
         command_line = _build_command(args)
         diag_command = _diagnosis_command(command_line)
+        candidates = _source_candidates(args)
         applied_total = 0
         rounds = 0
 
-        # Fix, rebuild, fix again: one typo often uncovers the next one.
         while True:
             rounds += 1
+
+            # Pass 1: syntax-only, so every diagnostic is reported (a real
+            # build stops at the first error).
             returncode, output = _run(diag_command)
             diagnostics, parser_name = parse_auto(output)
 
@@ -573,107 +625,71 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 if output and not output.endswith("\n"):
                     sys.stdout.write("\n")
 
-            # JSON mode is a pure report: always emit a payload, even when empty.
             if args.json:
                 _emit_json(diagnostics, parser_name, command_line)
                 return EXIT_OK
 
-            # A failed link may point at a misspelled definition, which no
-            # compiler diagnostic can see.
-            if returncode != 0:
-                candidates = _source_candidates(args)
-                linked = suggest_from_linker(output, candidates)
-                if linked:
-                    if not diagnostics:
-                        parser_name = "linker"
-                    diagnostics = list(diagnostics) + linked
-                elif not diagnostics and not args.no_advice:
-                    # A link error the typo pass cannot fix (e.g. sqrt without
-                    # -lm) still deserves a concrete direction.
-                    extra = from_linker_output(output, candidates)
-                    if extra:
-                        diagnostics = advise(
-                            extra, _load_existing(candidates)
-                        )
-                        parser_name = "linker"
-
-            # Compilers stay silent or give up: look for a declared name one
-            # edit away from the one that was used.
-            if diagnostics and not args.no_infer:
-                diagnostics = enrich(
-                    diagnostics, _source_candidates(args), args.max_distance
-                )
-            if diagnostics and not args.no_advice:
-                diagnostics = advise(
-                    diagnostics, _load_existing(_source_candidates(args))
-                )
+            diagnostics = _prepare(diagnostics, args)
 
             if not diagnostics:
                 code = _report_empty(parser_name, returncode, output, args, rounds)
                 if code != EXIT_OK:
                     return code
-                # Clean (or nothing left to fix): fall through to the real
-                # build so that 'fixcc -o app clean.c' still produces a binary.
+                # Clean: fall through to the real build below.
                 break
 
             questions = _select(diagnostics, args.only)
+
             if not questions:
                 _report_unfixable(diagnostics, args, parser_name)
-                if applied_total:
-                    return EXIT_APPLIED
-                # A wrapper must not report success for a failed build.
-                return EXIT_UNPARSED if returncode != 0 else EXIT_OK
-
-            sources = _load_sources([fixit.span.file for _, fixit in questions])
-
-            # A dry run that silently does nothing is useless in a pipe or CI,
-            # so a non-interactive --dry-run previews every suggestion. Nothing
-            # is ever written in that mode, so there is nothing to lose.
-            accept_all = args.yes or (args.dry_run and not sys.stdin.isatty())
-
-            if accept_all:
-                accepted = [(sources[fixit.span.file], fixit) for _, fixit in questions]
-            elif args.no:
-                accepted = []
-            else:
-                accepted = _interact(questions, sources, args)
-
-            if args.diff or args.dry_run:
-                for path, new_bytes in _simulate(accepted).items():
-                    sys.stdout.write(render_diff(sources[path].original, new_bytes, path))
-
-            if not accepted:
-                if not sys.stdin.isatty() and not (args.yes or args.no):
-                    sys.stdout.write(
-                        "fixcc: nothing applied (no terminal detected; "
-                        "use --yes to accept or --dry-run to preview)\n"
-                    )
-                else:
-                    sys.stdout.write("fixcc: nothing applied\n")
-                return EXIT_APPLIED if applied_total else EXIT_OK
-
-            result = apply_fixits(accepted, backup=args.backup, dry_run=args.dry_run)
-            _report(result, skipped=len(questions) - len(accepted), total=len(questions))
-            applied_total += result.total
-
-            if args.dry_run or args.no_recheck:
+                if args.dry_run:
+                    return EXIT_OK
+                if returncode != 0:
+                    return EXIT_UNPARSED
+                # Syntax is clean: fall through to the real build below.
                 break
+
+            accepted = _ask(questions, args)
+            applied_total += _apply(accepted, questions, args)
+
+            if args.dry_run:
+                return EXIT_OK
+            if args.no or not accepted:
+                # Explicit --no, or nothing was chosen: do not keep looping.
+                return EXIT_APPLIED if applied_total else EXIT_OK
+            if args.no_recheck:
+                return EXIT_APPLIED
             if rounds >= args.max_rounds:
                 sys.stdout.write(
-                    f"fixcc: stopping after {rounds} round(s); "
-                    f"run again to continue\n"
+                    f"fixcc: stopping after {rounds} round(s); run again to continue\n"
                 )
                 break
 
         if args.dry_run:
             return EXIT_OK
 
-        # The diagnosis pass is syntax-only. Now run the real command, so that
-        # 'fixcc -o app a.c' actually leaves a binary behind.
+        # Pass 2: the real command. Link errors only appear here.
         build_rc, build_output = _run(command_line)
         if build_rc == 0:
             sys.stdout.write("fixcc: build ok\n")
             return EXIT_APPLIED if applied_total else EXIT_OK
+
+        link = suggest_from_linker(build_output, candidates)
+        if not link:
+            link = from_linker_output(build_output, candidates)
+        link = _prepare(link, args)
+        link_questions = _select(link, args.only)
+
+        if link_questions and rounds < args.max_rounds:
+            accepted = _ask(link_questions, args)
+            applied_total += _apply(accepted, link_questions, args)
+            if args.dry_run:
+                return EXIT_OK
+            build_rc, build_output = _run(command_line)
+            if build_rc == 0:
+                sys.stdout.write("fixcc: build ok\n")
+                return EXIT_APPLIED
+
         sys.stdout.write(f"fixcc: build failed (exit {build_rc})\n")
         if args.verbose:
             sys.stdout.write(build_output)
