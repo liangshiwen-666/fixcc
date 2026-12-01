@@ -41,6 +41,29 @@ def read_bytes(path):
         return handle.read()
 
 
+class VersionTest(unittest.TestCase):
+    def test_version_block_mentions_the_environment(self):
+        code, out, _ = run(["--version"])
+        self.assertEqual(code, EXIT_OK)
+        self.assertIn("fixcc", out)
+        self.assertIn("python", out)
+        self.assertIn("platform", out)
+        self.assertIn("compilers", out)
+
+    def test_doctor_reports_the_setup(self):
+        code, out, _ = run(["doctor"])
+        self.assertEqual(code, EXIT_OK)
+        self.assertIn("fixcc doctor", out)
+        self.assertIn("defaults", out)
+        self.assertIn("only=spelling", out)
+
+    def test_doctor_is_not_treated_as_a_file(self):
+        """`fixcc doctor` must not try to compile a file named 'doctor'."""
+        code, out, err = run(["doctor"])
+        self.assertNotIn("no such file", err)
+        self.assertEqual(code, EXIT_OK)
+
+
 class SplitCommandTest(unittest.TestCase):
     """``fixcc [options] -- <compiler command>`` must split on the first ``--``."""
 

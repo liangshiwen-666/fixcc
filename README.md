@@ -106,6 +106,8 @@ fixcc --no-recheck main.c             # do not re-run the compiler afterwards
 fixcc --max-rounds 5 main.c           # fix/rebuild up to 5 times (default 3)
 fixcc --max-distance 3 main.c         # infer names up to 3 edits away
 fixcc --no-infer main.c               # trust the compiler only
+fixcc --version                       # version + environment
+fixcc doctor                          # check this machine is set up
 ```
 
 fixcc is a **compiler wrapper**: any flag it does not recognise (`-O2`, `-c`,
@@ -137,6 +139,25 @@ is clean or `--max-rounds` (default 3) is reached. The final line reports
 | `1` | at least one fix was written |
 | `2` | the compiler failed but no diagnostic could be parsed |
 | `3` | fixcc itself failed (bad usage, missing file, ...) |
+
+### `fixcc doctor`
+
+```
+$ fixcc doctor
+fixcc doctor - fixcc 0.1.0
+
+  ok python     3.14.4  CPython
+  ok platform   Linux-6.6.114.1-microsoft-standard-WSL2-x86_64-with-glibc2.43
+  ok gcc        gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0  json
+  !! clang      not found  optional
+  !! cl         not found  optional
+  ok config     none  using defaults
+  ok write      /home/you/project  writable
+
+  defaults  only=spelling backup=yes color=auto compiler=gcc recheck=yes infer=yes max_distance=1
+```
+
+Read-only: it never modifies anything, so it is safe to run anywhere.
 
 ### Configuration
 

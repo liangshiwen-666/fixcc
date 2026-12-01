@@ -5,9 +5,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import platform
+import shutil
 import subprocess
 import sys
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from . import __version__
 from .config import ConfigError, load_config
@@ -270,8 +272,97 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="prompt even when stdin is not a terminal (testing, scripted demos)",
     )
-    parser.add_argument("--version", action="version", version=f"fixcc {__version__}")
+    parser.add_argument(
+        "--version", action="store_true", help="show version and environment"
+    )
     return parser
+
+
+#: Compilers fixcc looks for, in report order.
+_REPORTED_COMPILERS = (
+    ("gcc", GCC, "json"),
+    ("clang", CLANG, "parseable-fixits"),
+    ("cl", "msvc", "inferred"),
+)
+
+
+def _version_lines() -> List[str]:
+    """The ``--version`` block: short, but more than a bare number."""
+    lines = [f"fixcc {__version__}"]
+    lines.append(
+        f"  python    {platform.python_version()} "
+        f"({platform.python_implementation()})"
+    )
+    lines.append(f"  platform  {platform.platform()}")
+    found = []
+    for name, family, _ in _REPORTED_COMPILERS:
+        if shutil.which(name):
+            found.append(name)
+    lines.append("  compilers " + (", ".join(found) if found else "none on PATH"))
+    return lines
+
+
+def _doctor(config: Dict[str, Any], args: argparse.Namespace) -> int:
+    """Report whether this machine is set up for fixcc. Read-only."""
+    out = sys.stdout
+    out.write(f"fixcc doctor - fixcc {__version__}\n\n")
+
+    def row(name: str, value: str, ok: bool = True, note: str = "") -> None:
+        mark = "ok " if ok else "!! "
+        line = f"  {mark}{name:<10} {value}"
+        if note:
+            line += f"  {note}"
+        out.write(line + "\n")
+
+    row("python", platform.python_version(), True, platform.python_implementation())
+    row("platform", platform.platform())
+
+    for name, _family, mode in _REPORTED_COMPILERS:
+        path = shutil.which(name)
+        if not path:
+            row(name, "not found", False, "optional")
+            continue
+        version = "(unreadable)"
+        try:
+            completed = subprocess.run(
+                [path, "--version"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+            )
+            first = _decode(completed.stdout).strip().splitlines()
+            if first:
+                version = first[0]
+        except OSError:  # pragma: no cover - unreadable binary
+            pass
+        row(name, version, True, mode)
+
+    if args.no_config:
+        row("config", "disabled (--no-config)")
+    elif config:
+        row("config", args.config or "found", True, f"{len(config)} key(s)")
+    else:
+        row("config", "none", True, "using defaults")
+
+    probe = os.path.join(os.getcwd(), ".fixcc-write-test")
+    try:
+        with open(probe, "w", encoding="utf-8") as handle:
+            handle.write("ok\n")
+        os.remove(probe)
+        row("write", os.getcwd(), True, "writable")
+    except OSError as exc:
+        row("write", os.getcwd(), False, str(exc))
+
+    defaults = " ".join(
+        [
+            f"only={args.only}",
+            f"backup={'yes' if args.backup else 'no'}",
+            f"color={args.color if args.color is not None else 'auto'}",
+            f"compiler={args.compiler}",
+            f"recheck={'no' if args.no_recheck else 'yes'}",
+            f"infer={'no' if args.no_infer else 'yes'}",
+            f"max_distance={args.max_distance}",
+        ]
+    )
+    out.write("\n  defaults  " + defaults + "\n")
+    return EXIT_OK
 
 
 def _harden_streams() -> None:
@@ -356,6 +447,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args.extra = extra
     _harden_streams()
     _apply_config(args)
+
+    if args.version:
+        sys.stdout.write("\n".join(_version_lines()) + "\n")
+        return EXIT_OK
+
+    if len(args.files) == 1 and args.files[0] == "doctor" and not args.command:
+        return _doctor(load_config(path=args.config, enabled=not args.no_config), args)
 
     if args.yes and args.no:
         parser.error("--yes and --no are mutually exclusive")
