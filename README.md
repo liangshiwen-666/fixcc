@@ -112,6 +112,18 @@ fixcc --version                       # version + environment block
 fixcc doctor                          # check this machine is set up
 ```
 
+### C and C++
+
+The compiler is picked from the file extension: `.c` uses `gcc`, while `.cpp`,
+`.cc`, `.cxx`, `.c++` and `.hpp` use `g++` (or `clang++` when `g++` is absent).
+`-x c++` forces C++ and `--compiler` always wins. C files are never affected.
+
+```bash
+fixcc main.c          # gcc
+fixcc main.cpp        # g++ automatically
+fixcc --compiler clang++ main.cpp
+```
+
 fixcc is a **compiler wrapper**: any flag it does not recognise (`-O2`, `-c`,
 `-o`, `-I`, `-D`, `-lm`, ...) is forwarded to the compiler untouched. Library
 flags (`-l`, `-L`) are moved behind the sources, where the linker can use them.

@@ -196,6 +196,29 @@ class PassThroughTest(unittest.TestCase):
             ["gcc", "-fdiagnostics-format=json", "-I", "inc", "a.c"],
         )
 
+    def test_c_files_stay_on_gcc(self):
+        self.assertEqual(
+            self._build(["a.c"]),
+            ["gcc", "-fdiagnostics-format=json", "-fsyntax-only", "a.c"],
+        )
+
+    def test_cpp_files_use_gxx(self):
+        command = self._build(["a.cpp"])
+        self.assertEqual(command[0], "g++")
+        self.assertEqual(command[1], "-fdiagnostics-format=json")
+
+    def test_cpp_extension_variants(self):
+        for name in ("a.cc", "a.cxx", "a.c++", "a.hpp"):
+            self.assertEqual(self._build([name])[0], "g++", name)
+
+    def test_explicit_compiler_wins_over_the_extension(self):
+        self.assertEqual(
+            self._build(["--compiler", "clang++", "a.cpp"])[0], "clang++"
+        )
+
+    def test_x_cxx_forces_cpp_for_a_c_file(self):
+        self.assertEqual(self._build(["-x", "c++", "a.c"])[0], "g++")
+
     def test_library_flags_move_after_the_sources(self):
         """The linker only resolves symbols that appear before -l flags."""
         self.assertEqual(

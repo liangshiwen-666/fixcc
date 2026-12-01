@@ -71,6 +71,53 @@ def _split_command(argv: Sequence[str]) -> Tuple[List[str], List[str]]:
     return args, []
 
 
+#: Extensions that must be compiled and linked as C++.
+_CPP_SUFFIXES = (".cpp", ".cc", ".cxx", ".c++", ".cp", ".hpp", ".hh", ".hxx", ".h++")
+
+#: ``-x c++`` / ``-x cpp`` force C++ regardless of the file extension.
+_CPP_LANGUAGES = ("c++", "cpp", "c++-header")
+
+
+def _wants_cpp(args: argparse.Namespace) -> bool:
+    """True when the command line asks for C++ (by flag or by extension)."""
+    extra = list(getattr(args, "extra", None) or [])
+    files = list(args.files or [])
+    for index, flag in enumerate(extra):
+        if flag == "-x":
+            # argparse may have pushed the language into files, so look there
+            # when -x is the last unknown flag.
+            if index + 1 < len(extra):
+                language = extra[index + 1]
+            elif index == len(extra) - 1 and files:
+                language = files[0]
+            else:
+                language = ""
+            if language.lower() in _CPP_LANGUAGES:
+                return True
+        elif flag.startswith("-x") and flag[2:].lower() in _CPP_LANGUAGES:
+            return True
+    return any(
+        str(path).lower().endswith(_CPP_SUFFIXES) for path in (args.files or [])
+    )
+
+
+def _effective_compiler(args: argparse.Namespace) -> str:
+    """The compiler to use: explicit choice, else gcc/g++ by language.
+
+    ``--compiler`` (or ``compiler`` in the config) always wins; without it a
+    ``.cpp``/``.cc``/``.cxx`` file — or ``-x c++`` — selects ``g++``, and
+    everything else stays on ``gcc``.  ``.c`` files are never affected.
+    """
+    explicit = getattr(args, "compiler", None)
+    if explicit:
+        return explicit
+    if _wants_cpp(args):
+        for candidate in ("g++", "clang++"):
+            if shutil.which(candidate):
+                return candidate
+    return "gcc"
+
+
 def _build_command(args: argparse.Namespace) -> List[str]:
     """Build the compiler command line.
 
@@ -80,7 +127,7 @@ def _build_command(args: argparse.Namespace) -> List[str]:
         fixcc -O2 -c a.c              -> gcc -O2 -c a.c      (pass-through)
         fixcc -- gcc -o app a.c       -> gcc -o app a.c      (explicit)
     """
-    compiler = getattr(args, "compiler", None) or "gcc"
+    compiler = _effective_compiler(args)
     if args.command:
         command = list(args.command)
     else:
@@ -423,7 +470,7 @@ def _doctor(config: Dict[str, Any], args: argparse.Namespace) -> int:
             f"only={args.only}",
             f"backup={'yes' if args.backup else 'no'}",
             f"color={args.color if args.color is not None else 'auto'}",
-            f"compiler={args.compiler}",
+            f"compiler={_effective_compiler(args)}",
             f"recheck={'no' if args.no_recheck else 'yes'}",
             f"infer={'no' if args.no_infer else 'yes'}",
             f"max_distance={args.max_distance}",
@@ -466,7 +513,7 @@ def _apply_config(args: argparse.Namespace) -> None:
     if args.color is None:
         args.color = config.get("color", None)
     if args.compiler is None:
-        args.compiler = config.get("compiler", "gcc")
+        args.compiler = config.get("compiler")
     if args.diff is None:
         args.diff = config.get("diff", False)
     if args.inject is None:
