@@ -1,5 +1,7 @@
 # fixcc
 
+[![CI](https://github.com/your-name/fixcc/actions/workflows/ci.yml/badge.svg)](https://github.com/your-name/fixcc/actions/workflows/ci.yml)
+
 **Turn the compiler's `did you mean 'finish2'?` into a decision.**
 
 ```
@@ -131,6 +133,27 @@ reports the new exit code and how many diagnostics are left.
 | `2` | the compiler failed but no diagnostic could be parsed |
 | `3` | fixcc itself failed (bad usage, missing file, ...) |
 
+### Configuration
+
+fixcc reads `fixcc.toml`, or the `[tool.fixcc]` table of `pyproject.toml`, from
+the current directory or any parent. Command line flags always win.
+
+```toml
+[fixcc]
+only = "spelling"     # "spelling" | "all"
+backup = true
+color = "auto"        # "auto" | "always" | "never"
+compiler = "gcc"
+diff = false
+inject = true
+recheck = true
+```
+
+```bash
+fixcc --config team.toml main.c    # use a specific file
+fixcc --no-config main.c           # ignore configuration entirely
+```
+
 ### Safety
 
 - Every rewrite is a **byte-level splice**, so line endings (LF/CRLF), encoding and
@@ -162,6 +185,8 @@ Three independent layers, each usable on its own:
 | `fixcc.parsers` | Turn raw compiler output into `Diagnostic` / `FixIt` objects with **byte** spans. Tries `gcc-json` (GCC 14+), then `gcc-fixits`, then plain `gcc-text` (caret-marker recovery). |
 | `fixcc.tui` | Render one suggestion with a before/after preview and collect `y/n/e/a/q`. |
 | `fixcc.rewriter` | Apply accepted fixits per file in one descending pass, with backup and diff. |
+| `fixcc.linker` | Infer fixes for ``undefined reference to `main'`` when a *definition* is misspelled. |
+| `fixcc.config` | Read `fixcc.toml` / `[tool.fixcc]`, with CLI flags taking precedence. |
 
 ### Supported diagnostics
 
@@ -201,8 +226,10 @@ See [docs/ROADMAP.md](docs/ROADMAP.md). Short version:
 
 - [x] MVP: parse, prompt, rewrite
 - [x] `--dry-run`, `--diff`, `--yes`, `--no`, `--only`, `--json`
+- [x] Config file (`fixcc.toml` / `[tool.fixcc]`)
+- [x] Grouped summary + linker typo inference
 - [ ] Clang support
-- [ ] `--jobs` / parallel builds
+- [ ] `--jobs` / parallel fixcc runs
 - [ ] LSP code-action adapter (reuse the same fixit data)
 - [ ] Agent mode: feed the JSON report to a model, show a diff, ask once
 
@@ -219,8 +246,19 @@ pip install -e ".[dev]"
 python -m unittest discover -s tests
 ```
 
-Please keep the three layers independent: a new compiler format should be a new
-parser module, not a change to the prompter or the rewriter.
+Please keep the layers independent: a new compiler format should be a new parser
+module, not a change to the prompter or the rewriter. See
+[CONTRIBUTING.md](CONTRIBUTING.md) for the module map.
+
+### pre-commit
+
+```yaml
+repos:
+  - repo: https://github.com/your-name/fixcc
+    rev: v0.1.0
+    hooks:
+      - id: fixcc
+```
 
 ---
 

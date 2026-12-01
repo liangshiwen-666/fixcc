@@ -1,0 +1,10 @@
+- id: fixcc
+  name: fixcc (apply compiler spelling suggestions)
+  description: >-
+    Runs fixcc over C/C++ sources and applies the suggestions it can infer.
+    pre-commit shows the resulting diff; review it and re-stage the files.
+  entry: fixcc
+  language: python
+  files: \.(c|cc|cpp|cxx|h|hpp)$
+  args: ["--yes", "--no-backup", "--no-recheck"]
+  pass_filenames: true

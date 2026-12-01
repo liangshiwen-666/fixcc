@@ -10,6 +10,7 @@ import sys
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from . import __version__
+from .config import ConfigError, load_config
 from .linker import source_files, suggest_from_linker
 from .model import Diagnostic, FixCcError, FixIt, SourceFile
 from .parsers import parse_auto
@@ -59,20 +60,21 @@ def _build_command(args: argparse.Namespace) -> List[str]:
         fixcc -O2 -c a.c              -> gcc -O2 -c a.c      (pass-through)
         fixcc -- gcc -o app a.c       -> gcc -o app a.c      (explicit)
     """
+    compiler = getattr(args, "compiler", None) or "gcc"
     if args.command:
         command = list(args.command)
     else:
-        extra = list(args.extra)
+        extra = list(getattr(args, "extra", None) or [])
         if not args.files:
             raise FixCcError("no input files; pass files or use `-- <compiler command>`")
         if extra:
             # The user is driving the compiler: forward every unknown flag and
             # drop -fsyntax-only, which would conflict with -o / -c.
-            command = [args.compiler, *extra, *args.files]
+            command = [compiler, *extra, *args.files]
         else:
-            command = [args.compiler, "-fsyntax-only", *args.files]
+            command = [compiler, "-fsyntax-only", *args.files]
 
-    if args.inject and not args.no_inject:
+    if getattr(args, "inject", True) and not getattr(args, "no_inject", False):
         base = os.path.basename(command[0]).lower()
         if base.startswith(_JSON_CAPABLE) and not any(
             flag.startswith("-fdiagnostics-format") for flag in command
@@ -165,15 +167,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("-y", "--yes", action="store_true", help="accept every suggestion")
     parser.add_argument("-n", "--no", action="store_true", help="skip every suggestion")
     parser.add_argument("--dry-run", action="store_true", help="show diffs but never write")
-    parser.add_argument("--diff", action="store_true", help="print a unified diff of the result")
+    parser.add_argument(
+        "--diff", action="store_true", default=None, help="print a unified diff of the result"
+    )
     parser.add_argument(
         "--only",
         choices=("spelling", "all"),
-        default="spelling",
+        default=None,
         help="spelling: only 'did you mean' fixes (default); all: every fixit",
     )
     parser.add_argument(
-        "--backup", dest="backup", action="store_true", default=True,
+        "--backup", dest="backup", action="store_true", default=None,
         help="keep a .fixcc.bak copy (default)",
     )
     parser.add_argument("--no-backup", dest="backup", action="store_false", help="no backup file")
@@ -192,16 +196,31 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-recheck",
         dest="no_recheck",
         action="store_true",
+        default=None,
         help="do not re-run the compiler after applying",
     )
-    parser.add_argument("--compiler", default="gcc", help="compiler for the default command")
+    parser.add_argument(
+        "--compiler", default=None, help="compiler for the default command (default: gcc)"
+    )
     parser.add_argument(
         "--no-inject", dest="no_inject", action="store_true",
         help="do not add -fdiagnostics-format=json automatically",
     )
     parser.add_argument(
-        "--inject", dest="inject", action="store_true", default=True,
+        "--inject", dest="inject", action="store_true", default=None,
         help="add -fdiagnostics-format=json for GCC (default)",
+    )
+    parser.add_argument(
+        "--config",
+        default=None,
+        metavar="PATH",
+        help="read options from PATH (fixcc.toml or pyproject.toml)",
+    )
+    parser.add_argument(
+        "--no-config",
+        dest="no_config",
+        action="store_true",
+        help="ignore fixcc.toml / [tool.fixcc]",
     )
     parser.add_argument("-v", "--verbose", action="store_true", help="show raw compiler output")
     parser.add_argument(
@@ -214,16 +233,44 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _harden_streams() -> None:
-    """Make piped output UTF-8 so a non-ASCII path can never raise."""
+    """Make output UTF-8 and never let an unencodable character raise.
+
+    A real Windows console already handles Unicode through WriteConsoleW, so
+    only ``errors`` is relaxed there; a pipe or CI log gets UTF-8 explicitly.
+    """
     for stream in (sys.stdout, sys.stderr):
         if stream is None or not hasattr(stream, "reconfigure"):
             continue
-        if getattr(stream, "isatty", lambda: False)():
-            continue  # a real console already handles Unicode itself
         try:
-            stream.reconfigure(encoding="utf-8", errors="replace")
+            if getattr(stream, "isatty", lambda: False)():
+                stream.reconfigure(errors="replace")
+            else:
+                stream.reconfigure(encoding="utf-8", errors="replace")
         except (ValueError, OSError):  # pragma: no cover - exotic streams
             pass
+
+
+def _apply_config(args: argparse.Namespace) -> None:
+    """Fill options the user did not pass from the configuration file."""
+    config = load_config(
+        path=args.config,
+        enabled=not args.no_config,
+        start=os.getcwd(),
+    )
+    if args.only is None:
+        args.only = config.get("only", "spelling")
+    if args.backup is None:
+        args.backup = config.get("backup", True)
+    if args.color is None:
+        args.color = config.get("color", None)
+    if args.compiler is None:
+        args.compiler = config.get("compiler", "gcc")
+    if args.diff is None:
+        args.diff = config.get("diff", False)
+    if args.inject is None:
+        args.inject = config.get("inject", True)
+    if args.no_recheck is None:
+        args.no_recheck = not config.get("recheck", True)
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -235,6 +282,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     # Unknown flags are forwarded to the compiler (fixcc is a cc wrapper).
     args.extra = extra
     _harden_streams()
+    _apply_config(args)
 
     if args.yes and args.no:
         parser.error("--yes and --no are mutually exclusive")
@@ -326,9 +374,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return EXIT_OK
 
         result = apply_fixits(accepted, backup=args.backup, dry_run=args.dry_run)
-        sys.stdout.write(f"fixcc: {result.summary()}\n")
-        if result.backups:
-            sys.stdout.write("fixcc: backup at " + ", ".join(result.backups) + "\n")
+        _report(result, skipped=len(questions) - len(accepted), total=len(questions))
 
         # The first compile failed, so re-run the command after patching:
         # a wrapper that leaves you without a binary is not much of a wrapper.
@@ -348,7 +394,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
         return EXIT_OK if args.dry_run else EXIT_APPLIED
 
-    except FixCcError as exc:
+    except (FixCcError, ConfigError) as exc:
         sys.stderr.write(f"fixcc: {exc}\n")
         return EXIT_ERROR
     except KeyboardInterrupt:
@@ -383,6 +429,23 @@ def _interact(
         elif decision is Decision.QUIT:
             break
     return accepted
+
+
+def _report(result, skipped: int, total: int) -> None:
+    """Print the post-run summary: what changed, what was skipped, backups."""
+    verb = "would apply" if result.dry_run else "applied"
+    if result.changed:
+        sys.stdout.write(
+            f"fixcc: {verb} {result.total} fix(es) in {len(result.changed)} file(s)\n"
+        )
+        for path, count in result.changed:
+            sys.stdout.write(f"  {path}: {count}\n")
+    else:
+        sys.stdout.write(f"fixcc: {verb} nothing\n")
+    if skipped:
+        sys.stdout.write(f"fixcc: skipped {skipped} of {total} suggestion(s)\n")
+    if result.backups:
+        sys.stdout.write("fixcc: backup at " + ", ".join(result.backups) + "\n")
 
 
 def _with_text(fixit: FixIt, text: str) -> FixIt:

@@ -68,6 +68,8 @@ class PassThroughTest(unittest.TestCase):
         args, extra = parser.parse_known_args(argv)
         args.command = []
         args.extra = extra
+        args.inject = True
+        args.no_inject = False
         return build_command(args)
 
     def test_default_syntax_checks_only(self):
@@ -100,6 +102,8 @@ class PassThroughTest(unittest.TestCase):
         args, extra = parser.parse_known_args(head)
         args.command = command
         args.extra = extra
+        args.inject = True
+        args.no_inject = False
         self.assertEqual(
             build_command(args), ["gcc", "-fdiagnostics-format=json", "-o", "app", "a.c"]
         )
@@ -216,7 +220,7 @@ class DryRunTest(unittest.TestCase):
         with mock.patch("sys.stdin", io.StringIO("")):
             code, out, _ = run(["--dry-run", "--diff", self.path])
         self.assertEqual(code, EXIT_OK)
-        self.assertIn("would write", out)
+        self.assertIn("would apply", out)
         self.assertIn("finish2", out)
         self.assertEqual(read_bytes(self.path), before)
 
@@ -233,7 +237,7 @@ class DryRunTest(unittest.TestCase):
     def test_yes_applies_and_the_file_compiles(self):
         code, out, _ = run(["--yes", "--no-backup", self.path])
         self.assertEqual(code, EXIT_APPLIED)
-        self.assertIn("1 fix(es)", out)
+        self.assertIn("1 fix(es) in 1 file(s)", out)
         self.assertIn(b"finish2", read_bytes(self.path))
         # --no-backup must not leave a .bak behind.
         self.assertFalse(os.path.isfile(self.path + ".fixcc.bak"))

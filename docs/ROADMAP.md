@@ -42,11 +42,14 @@ file compiles. ✅ verified.
 
 - [x] `--dry-run` / `--diff` / `--yes` / `--no` / `--only`.
 - [x] Non-TTY fallback so CI never hangs.
+- [x] Config file support (`fixcc.toml` / `[tool.fixcc]`), CLI flags win.
+- [x] Grouped summary: per-file counts plus how many were skipped.
+- [x] Console encoding hardening (UTF-8 pipes, `errors="replace"` everywhere).
+- [x] Linker typo inference (`int mian()` → `int main()`).
+- [x] CI matrix (Linux / macOS / Windows, Python 3.9–3.13), issue templates,
+      `CONTRIBUTING.md`, pre-commit hook.
 - [ ] Use it on a real project for 10 consecutive days; fix what annoys you.
-- [ ] `--jobs N` for parallel builds (`-j` output interleaving).
-- [ ] Config file support (`fixcc.toml` / `[tool.fixcc]`).
-- [ ] Nicer multi-file summary (group by file, count skipped).
-- [ ] Windows console encoding hardening.
+- [ ] `--jobs N` for parallel *fixcc* runs (note: `-j` is already forwarded).
 
 ## Phase 3 — 正式化 (weeks 5–6)
 
