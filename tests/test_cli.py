@@ -234,9 +234,10 @@ class JsonReportTest(unittest.TestCase):
                 # No main, and no near-miss definition to suggest.
                 handle.write("int foo(void) { return 0; }\n")
             code, out, _ = run(["-o", os.path.join(folder, "app"), source])
+        # The syntax pass is clean, then the real build fails at link time.
         self.assertEqual(code, 2)
-        self.assertIn("none fixable", out)
-        self.assertNotIn("nothing to fix", out)
+        self.assertIn("build failed", out)
+        self.assertNotIn("nothing applied", out)
 
     @unittest.skipUnless(HAVE_GCC and ASCII_TEMP, "needs gcc and an ASCII temp path")
     def test_builds_a_clean_file(self):
@@ -293,7 +294,7 @@ class JsonReportTest(unittest.TestCase):
             code, out, _ = run([path])
         # The build failed and nothing was applied.
         self.assertEqual(code, 2)
-        self.assertIn("build failed", out)
+        self.assertIn("none fixable", out)
         self.assertIn("no candidate found", out)
         self.assertIn("--max-distance", out)
 
