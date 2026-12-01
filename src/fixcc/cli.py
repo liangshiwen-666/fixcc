@@ -34,6 +34,7 @@ EXIT_ERROR = 3
 #: ``{line:col-line:col}`` ranges.
 GCC = "gcc"
 CLANG = "clang"
+MSVC = "msvc"
 
 
 def _compiler_family(compiler: str) -> str:
@@ -43,6 +44,8 @@ def _compiler_family(compiler: str) -> str:
         return GCC
     if base in ("clang", "clang++") or base.startswith(("clang-", "clang++-")):
         return CLANG
+    if base in ("cl", "cl.exe"):
+        return MSVC
     return ""
 
 
@@ -143,12 +146,13 @@ def _build_command(args: argparse.Namespace) -> List[str]:
             libs = [flag for flag in extra if flag.startswith(("-l", "-L"))]
             command = [compiler, *plain, *args.files, *libs]
         else:
-            command = [compiler, "-fsyntax-only", *args.files]
+            syntax = "/Zs" if _compiler_family(compiler) == MSVC else "-fsyntax-only"
+            command = [compiler, syntax, *args.files]
 
     if getattr(args, "inject", True) and not getattr(args, "no_inject", False):
         family = _compiler_family(command[0])
         already = any(flag.startswith("-fdiagnostics") for flag in command)
-        if family and not already:
+        if family in (GCC, CLANG) and not already:
             flag = (
                 "-fdiagnostics-format=json"
                 if family == GCC
@@ -381,13 +385,17 @@ def _compiler_versions() -> List[str]:
         path = shutil.which(name)
         if not path:
             continue
-        version = ""
+        _family = _compiler_family(name)
+        version = "(msvc)" if _family == MSVC else ""
         try:
-            completed = subprocess.run(
-                [path, "--version"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT
-            )
-            first = _decode(completed.stdout).strip().splitlines()
-            if first:
+            if _family == MSVC:
+                first = []
+            else:
+                completed = subprocess.run(
+                    [path, "--version"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+                )
+                first = _decode(completed.stdout).strip().splitlines()
+            if first and not version:
                 version = first[0]
         except OSError:  # pragma: no cover - unreadable binary
             version = "(unreadable)"
@@ -436,6 +444,11 @@ def _doctor(config: Dict[str, Any], args: argparse.Namespace) -> int:
         path = shutil.which(name)
         if not path:
             row(name, "not found", False, "optional")
+            continue
+        family = _compiler_family(name)
+        if family == MSVC:
+            # cl has no --version; it prints usage and exits non-zero.
+            row(name, "(msvc)", True, mode)
             continue
         version = "(unreadable)"
         try:
@@ -539,9 +552,14 @@ def _diagnosis_command(command_line: Sequence[str]) -> List[str]:
     A real build stops at the first error, so the diagnosis pass must not
     produce output: ``-o``/``-c`` are dropped and ``-fsyntax-only`` added.
     """
-    if not command_line or not _compiler_family(command_line[0]):
+    if not command_line:
+        return list(command_line)
+    family = _compiler_family(command_line[0])
+    if not family:
         # Not a compiler we recognise (e.g. `-- python -c ...`): leave it be.
         return list(command_line)
+    if family == MSVC:
+        return _msvc_diagnosis_command(command_line)
 
     result: List[str] = []
     skip = False
@@ -557,6 +575,25 @@ def _diagnosis_command(command_line: Sequence[str]) -> List[str]:
         result.append(token)
     if "-fsyntax-only" not in result:
         result.append("-fsyntax-only")
+    return result
+
+
+#: MSVC flags that only make sense for a real build.
+_MSVS_DROP_FLAGS = {"/c", "/MD", "/MDd", "/MT", "/MTd", "/LD", "/link"}
+_MSVS_DROP_PREFIXES = ("/FO", "/FE", "/FD", "/FM", "/FP", "/FI", "/U")
+
+
+def _msvc_diagnosis_command(command_line: Sequence[str]) -> List[str]:
+    """``cl /Zs`` reports syntax errors without producing an object file."""
+    result: List[str] = []
+    for token in command_line:
+        if token in _MSVS_DROP_FLAGS:
+            continue
+        if token.upper().startswith(_MSVS_DROP_PREFIXES):
+            continue
+        result.append(token)
+    if not any(token.upper() == "/ZS" for token in result):
+        result.insert(1, "/Zs")
     return result
 
 

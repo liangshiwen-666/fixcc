@@ -20,6 +20,7 @@ category                        what fixcc offers
 ``assignment-as-condition``     a direction (check for ``=`` vs ``==``)
 ``array-out-of-bounds``         a direction (which indices are valid)
 ``switch-fallthrough``          a direction (add ``break;`` if unintended)
+``namespace-typo``              replace e.g. ``st`` with ``std``
 ==============================  ==========================================
 
 Only *safe* fixes become fixits.  Inserting an include is safe; guessing a
@@ -32,6 +33,7 @@ import os
 import re
 from typing import Dict, List, Optional, Sequence
 
+from .infer import damerau_levenshtein, identifier_length
 from .model import Diagnostic, FixIt, SourceFile, Span
 
 #: Function name -> header that declares it.
@@ -88,6 +90,18 @@ _FUNCTION_LIBS: Dict[str, str] = {
 _IMPLICIT_RE = re.compile(
     r"implicit declaration of function\s+['‘](?P<name>[A-Za-z_][A-Za-z0-9_]*)['’]",
     re.IGNORECASE,
+)
+
+#: C++: ``‘st’ has not been declared`` / ``‘st’ is not a class or namespace``
+_NAMESPACE_RE = re.compile(
+    r"['‘](?P<name>[A-Za-z_][A-Za-z0-9_]*)['’]\s*"
+    r"(?:has not been declared|is not a class or namespace|does not name a type)",
+    re.IGNORECASE,
+)
+
+#: Namespaces fixcc knows about, used for a distance-1 match.
+_KNOWN_NAMESPACES = (
+    "std", "chrono", "filesystem", "this_thread", "ios", "os", "sys", "net",
 )
 
 #: ``expected ‘,’ or ‘;’ before ‘return’``
@@ -155,6 +169,22 @@ def classify(diagnostic: Diagnostic) -> Optional[Advice]:
             "undefined-symbol",
             f"'{name}' is not defined anywhere; check for a misspelled definition "
             f"or a missing source file",
+        )
+
+    match = _NAMESPACE_RE.search(message)
+    if match:
+        name = match.group("name")
+        for namespace in _KNOWN_NAMESPACES:
+            if name != namespace and damerau_levenshtein(name, namespace) == 1:
+                return Advice(
+                    "namespace-typo",
+                    f"'{name}' is one edit away from the namespace '{namespace}'",
+                    namespace,
+                )
+        return Advice(
+            "undeclared-name",
+            f"'{name}' is used before it is declared; check the spelling and the "
+            f"include",
         )
 
     if _SEMICOLON_RE.search(message):
@@ -250,6 +280,26 @@ def from_linker_output(output: str, paths: Sequence[str]) -> List[Diagnostic]:
     return found
 
 
+def _attach_namespace(diagnostic: Diagnostic, replacement: str) -> None:
+    """Replace the identifier at the diagnostic position with a namespace."""
+    if diagnostic.fixits or not replacement:
+        return
+    try:
+        source = SourceFile.load(diagnostic.file)
+    except OSError:
+        return
+    length = identifier_length(source, diagnostic.line, diagnostic.byte_column)
+    if not length:
+        return
+    diagnostic.fixits.append(
+        FixIt(
+            span=Span(diagnostic.file, diagnostic.line, diagnostic.byte_column, length),
+            text=replacement,
+            origin="advice",
+        )
+    )
+
+
 def _attach_semicolon(diagnostic: Diagnostic, source) -> None:
     """Insert ``;`` at the end of the previous non-empty line."""
     if source is None or diagnostic.fixits:
@@ -294,6 +344,10 @@ def advise(
             continue
         diagnostic.category = advice.category
         diagnostic.hint = advice.direction
+
+        if advice.category == "namespace-typo":
+            _attach_namespace(diagnostic, advice.fixit_text)
+            continue
 
         if advice.category == "missing-semicolon":
             _attach_semicolon(diagnostic, source=sources.get(diagnostic.file))

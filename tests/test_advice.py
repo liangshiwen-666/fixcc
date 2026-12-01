@@ -61,6 +61,24 @@ class ClassifyTest(unittest.TestCase):
         advice = classify(diagnostic("undefined reference to `wibble'"))
         self.assertEqual(advice.category, "undefined-symbol")
 
+    def test_namespace_typo(self):
+        advice = classify(diagnostic("‘st’ has not been declared", "a.cpp"))
+        self.assertEqual(advice.category, "namespace-typo")
+        self.assertEqual(advice.fixit_text, "std")
+
+    def test_unknown_namespace_is_not_guessed(self):
+        """`vectr` is close to `vector`, but that is not a namespace."""
+        advice = classify(
+            diagnostic("‘vectr’ is not a class or namespace", "a.cpp")
+        )
+        self.assertEqual(advice.category, "undeclared-name")
+        self.assertIsNone(advice.fixit_text)
+
+    def test_undeclared_cpp_name(self):
+        advice = classify(diagnostic("‘wibble’ has not been declared", "a.cpp"))
+        self.assertEqual(advice.category, "undeclared-name")
+        self.assertIsNone(advice.fixit_text)
+
     def test_missing_semicolon(self):
         advice = classify(diagnostic("expected ‘,’ or ‘;’ before ‘return’"))
         self.assertEqual(advice.category, "missing-semicolon")

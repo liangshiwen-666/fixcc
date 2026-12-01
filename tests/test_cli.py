@@ -18,6 +18,7 @@ from fixcc.cli import (
     EXIT_APPLIED,
     EXIT_OK,
     _build_command as build_command,
+    _diagnosis_command,
     _split_command as split_command,
     build_parser,
     main,
@@ -218,6 +219,14 @@ class PassThroughTest(unittest.TestCase):
 
     def test_x_cxx_forces_cpp_for_a_c_file(self):
         self.assertEqual(self._build(["-x", "c++", "a.c"])[0], "g++")
+
+    def test_msvc_uses_zs(self):
+        command = self._build(["--compiler", "cl", "a.c"])
+        self.assertEqual(command, ["cl", "/Zs", "a.c"])
+
+    def test_msvc_diagnosis_drops_output_flags(self):
+        command = _diagnosis_command(["cl", "/c", "/Foa.obj", "a.c"])
+        self.assertEqual(command, ["cl", "/Zs", "a.c"])
 
     def test_library_flags_move_after_the_sources(self):
         """The linker only resolves symbols that appear before -l flags."""
