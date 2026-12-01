@@ -27,6 +27,9 @@ First public release. fixcc is a compiler wrapper that turns the compiler's
   recovered from the `^~~~` caret marker, and MSVC `error C2065: ...` headers.
   The right flag is injected automatically for `gcc`/`clang`, including
   versioned names.
+- **Clang verified live** — 21.1.8 extracted without `sudo`; C, C++,
+  semicolon fixits and namespace typos all work. `scripts/clang-env.sh` sets up
+  the environment.
 - **MSVC** — `cl` is recognised as a compiler family: the default command uses
   `/Zs` (syntax check only) and output flags such as `/c` or `/Fo` are dropped
   for the diagnosis pass.

@@ -112,6 +112,19 @@ fixcc --version                       # version + environment block
 fixcc doctor                          # check this machine is set up
 ```
 
+### Using a local Clang
+
+If you keep a Clang build outside `PATH` (a portable tarball, a `dpkg -x`
+extract), source the helper before running fixcc:
+
+```bash
+. scripts/clang-env.sh      # adds clang-root/usr/bin and the runtime libs
+fixcc --compiler clang++ main.cpp
+```
+
+`scripts/install-clang-wsl.sh` fetches the Ubuntu debs without `sudo` and
+extracts them into `~/clang-root`.
+
 ### C and C++
 
 The compiler is picked from the file extension: `.c` uses `gcc`, while `.cpp`,
@@ -336,7 +349,7 @@ Three independent layers, each usable on its own:
 | GCC 14+ | `-fdiagnostics-format=json` | exact byte ranges, best |
 | GCC 6+ | `-fdiagnostics-parseable-fixits` | exact byte ranges |
 | any GCC | plain stderr | span recovered from the `^~~~` caret marker |
-| Clang | `-fdiagnostics-parseable-fixits` | exact byte ranges |
+| Clang | `-fdiagnostics-parseable-fixits` | exact byte ranges (verified live on 21.1.8) |
 | Clang | plain stderr | span recovered from the `^~~~` caret marker |
 | MSVC | `error C2065: ...` | position only; the suggestion is inferred from source |
 | anything else | plain stderr | best effort, may find no fixits |

@@ -93,10 +93,19 @@ _IMPLICIT_RE = re.compile(
 )
 
 #: C++: ``‘st’ has not been declared`` / ``‘st’ is not a class or namespace``
-_NAMESPACE_RE = re.compile(
-    r"['‘](?P<name>[A-Za-z_][A-Za-z0-9_]*)['’]\s*"
-    r"(?:has not been declared|is not a class or namespace|does not name a type)",
-    re.IGNORECASE,
+_NAMESPACE_PATTERNS = (
+    # GCC: ‘st’ has not been declared
+    re.compile(
+        r"['‘](?P<name>[A-Za-z_][A-Za-z0-9_]*)['’]\s*"
+        r"(?:has not been declared|is not a class or namespace"
+        r"|does not name a type)",
+        re.IGNORECASE,
+    ),
+    # Clang: use of undeclared identifier ‘st’
+    re.compile(
+        r"use of undeclared identifier\s+['‘](?P<name>[A-Za-z_][A-Za-z0-9_]*)['’]",
+        re.IGNORECASE,
+    ),
 )
 
 #: Namespaces fixcc knows about, used for a distance-1 match.
@@ -171,7 +180,9 @@ def classify(diagnostic: Diagnostic) -> Optional[Advice]:
             f"or a missing source file",
         )
 
-    match = _NAMESPACE_RE.search(message)
+    match = next(
+        (m for m in (p.search(message) for p in _NAMESPACE_PATTERNS) if m), None
+    )
     if match:
         name = match.group("name")
         for namespace in _KNOWN_NAMESPACES:

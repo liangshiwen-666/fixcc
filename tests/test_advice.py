@@ -66,6 +66,13 @@ class ClassifyTest(unittest.TestCase):
         self.assertEqual(advice.category, "namespace-typo")
         self.assertEqual(advice.fixit_text, "std")
 
+    def test_clang_namespace_wording(self):
+        advice = classify(
+            diagnostic("use of undeclared identifier ‘st’", "a.cpp")
+        )
+        self.assertEqual(advice.category, "namespace-typo")
+        self.assertEqual(advice.fixit_text, "std")
+
     def test_unknown_namespace_is_not_guessed(self):
         """`vectr` is close to `vector`, but that is not a namespace."""
         advice = classify(
