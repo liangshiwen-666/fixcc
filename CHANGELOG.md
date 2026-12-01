@@ -27,6 +27,9 @@ First public release. fixcc is a compiler wrapper that turns the compiler's
   recovered from the `^~~~` caret marker, and MSVC `error C2065: ...` headers.
   The right flag is injected automatically for `gcc`/`clang`, including
   versioned names.
+- **Config validation** — unknown keys (with a "did you mean" hint) and
+  unusable values are reported on stderr instead of being ignored.
+- **`--list-fixits`** — print every suggestion with its origin and change nothing.
 - **Clang verified live** — 21.1.8 extracted without `sudo`; C, C++,
   semicolon fixits and namespace typos all work. `scripts/clang-env.sh` sets up
   the environment.

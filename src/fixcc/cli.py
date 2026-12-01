@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from . import __author__, __homepage__, __license__, __version__
 from .advice import advise, from_linker_output
-from .config import ConfigError, load_config
+from .config import ConfigError, load_config, load_config_checked
 from .infer import enrich
 from .linker import source_files, suggest_from_linker
 from .model import Diagnostic, FixCcError, FixIt, SourceFile, Span
@@ -335,6 +335,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="do not infer suggestions the compiler did not provide",
     )
     parser.add_argument(
+        "--list-fixits",
+        action="store_true",
+        help="list every suggestion without changing anything",
+    )
+    parser.add_argument(
         "--apply-plan",
         metavar="PATH",
         help="apply a JSON plan produced by --json (agent mode)",
@@ -514,11 +519,14 @@ def _harden_streams() -> None:
 
 def _apply_config(args: argparse.Namespace) -> None:
     """Fill options the user did not pass from the configuration file."""
-    config = load_config(
+    config, warnings, config_path = load_config_checked(
         path=args.config,
         enabled=not args.no_config,
         start=os.getcwd(),
     )
+    for warning in warnings:
+        where = config_path or "configuration"
+        sys.stderr.write(f"fixcc: {where}: {warning}\n")
     if args.only is None:
         args.only = config.get("only", "all")
     if args.backup is None:
@@ -624,6 +632,32 @@ def _report_empty(parser_name: str, returncode: int, output: str, args, rounds: 
     return EXIT_OK
 
 
+def _list_fixits(diagnostics, parser_name: str) -> int:
+    """Print the suggestions as a table and change nothing."""
+    if not diagnostics:
+        sys.stdout.write("fixcc: no diagnostics\n")
+        return EXIT_OK
+    total = 0
+    for diagnostic in diagnostics:
+        sys.stdout.write(
+            f"{diagnostic.location()}: {diagnostic.kind}: {diagnostic.message}\n"
+        )
+        if diagnostic.fixits:
+            for fixit in diagnostic.fixits:
+                total += 1
+                action = (
+                    f"insert {fixit.text!r}"
+                    if fixit.is_insertion
+                    else f"{fixit.original(_SOURCES[fixit.span.file])!r} -> "
+                    f"{fixit.text!r}"
+                )
+                sys.stdout.write(f"    [{fixit.origin}] {action}\n")
+        elif diagnostic.hint:
+            sys.stdout.write(f"    [hint] {diagnostic.hint}\n")
+    sys.stdout.write(f"fixcc: {total} fix(es) available (parser: {parser_name})\n")
+    return EXIT_OK
+
+
 def _apply_plan(path: str, args: argparse.Namespace) -> int:
     """Apply a JSON plan produced by ``--json``.
 
@@ -700,11 +734,16 @@ def _apply_plan(path: str, args: argparse.Namespace) -> int:
     return EXIT_APPLIED
 
 
+#: Loaded sources, kept for the --list-fixits pass.
+_SOURCES: Dict[str, SourceFile] = {}
+
+
 def _prepare(
     diagnostics: List[Diagnostic], args: argparse.Namespace
 ) -> List[Diagnostic]:
     """Run the inference and advice layers over freshly parsed diagnostics."""
     candidates = _source_candidates(args)
+    _SOURCES.update(_load_existing(candidates))
     if diagnostics and not args.no_infer:
         diagnostics = enrich(diagnostics, candidates, args.max_distance)
     if diagnostics and not args.no_advice:
@@ -805,6 +844,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             if args.json:
                 _emit_json(diagnostics, parser_name, command_line)
                 return EXIT_OK
+
+            if args.list_fixits:
+                return _list_fixits(diagnostics, parser_name)
 
             if not diagnostics:
                 code = _report_empty(parser_name, returncode, output, args, rounds)

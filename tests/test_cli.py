@@ -109,6 +109,22 @@ class ApplyPlanTest(unittest.TestCase):
         self.assertIn("invalid JSON", err)
 
 
+class ListFixitsTest(unittest.TestCase):
+    def test_lists_fixits_without_changing_anything(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = os.path.join(folder, "a.c")
+            with open(source, "w", encoding="utf-8") as handle:
+                handle.write("int finish2(int n){return n;}\n"
+                             "int main(void){int r = finish(3);return r;}\n")
+            before = read_bytes(source)
+            code, out, _ = run(["--list-fixits", "--no-color", source])
+            after = read_bytes(source)
+        self.assertEqual(code, EXIT_OK)
+        self.assertIn("finish2", out)
+        self.assertIn("fix(es) available", out)
+        self.assertEqual(before, after)
+
+
 class VersionTest(unittest.TestCase):
     def test_version_block_mentions_the_environment(self):
         code, out, _ = run(["--version"])

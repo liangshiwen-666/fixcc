@@ -22,7 +22,7 @@ Example ``fixcc.toml``::
 from __future__ import annotations
 
 import os
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 try:  # Python 3.11+
     import tomllib
@@ -95,11 +95,49 @@ def _read_table(path: str) -> Dict[str, Any]:
     return table
 
 
-def _normalise(table: Dict[str, Any]) -> Dict[str, Any]:
-    """Coerce raw TOML values into the types the CLI expects."""
+#: Values accepted by ``only``.
+_ONLY_VALUES = ("all", "spelling")
+
+
+def _validate(key: str, value: Any) -> Optional[str]:
+    """Return a warning string when a value is not usable, else ``None``."""
+    if key == "only" and str(value) not in _ONLY_VALUES:
+        return f"key 'only' must be one of {'/'.join(_ONLY_VALUES)}"
+    if key == "max_distance":
+        if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+            return "key 'max_distance' must be a positive integer"
+    if key == "color" and not isinstance(value, (bool, str)):
+        return "key 'color' must be 'auto', 'always', 'never' or a boolean"
+    if key in ("backup", "diff", "inject", "recheck", "advice", "infer"):
+        if not isinstance(value, bool):
+            return f"key '{key}' must be a boolean"
+    if key in ("compiler",):
+        if not isinstance(value, str) or not value:
+            return "key 'compiler' must be a non-empty string"
+    return None
+
+
+def _normalise(table: Dict[str, Any], warnings: Optional[List[str]] = None) -> Dict[str, Any]:
+    """Coerce raw TOML values into the types the CLI expects.
+
+    Unknown keys and unusable values are reported through ``warnings`` instead of
+    being dropped silently — a typo like ``max_distace`` used to do nothing at
+    all, which is exactly the kind of thing a config file should complain about.
+    """
     result: Dict[str, Any] = {}
     for key, value in table.items():
         if key not in KNOWN_KEYS:
+            if warnings is not None:
+                hint = ""
+                close = [k for k in KNOWN_KEYS if k.startswith(key[:3])]
+                if close:
+                    hint = f" (did you mean '{close[0]}'?)"
+                warnings.append(f"unknown key '{key}'{hint}")
+            continue
+        problem = _validate(key, value)
+        if problem:
+            if warnings is not None:
+                warnings.append(problem)
             continue
         if key == "color":
             if isinstance(value, bool):
@@ -117,6 +155,28 @@ def _normalise(table: Dict[str, Any]) -> Dict[str, Any]:
     return result
 
 
+def load_config_checked(
+    path: Optional[str] = None,
+    enabled: bool = True,
+    start: Optional[str] = None,
+) -> Tuple[Dict[str, Any], List[str], Optional[str]]:
+    """Load configuration and report problems.
+
+    Returns ``(values, warnings, path)``.  ``path`` is the file that was used
+    (``None`` when there is none), so callers can show it.
+    """
+    if not enabled:
+        return {}, [], None
+    target = path or find_config(start)
+    if not target:
+        return {}, [], None
+    if not os.path.isfile(target):
+        raise ConfigError(f"no such configuration file: {target}")
+    warnings: List[str] = []
+    values = _normalise(_read_table(target), warnings)
+    return values, warnings, target
+
+
 def load_config(
     path: Optional[str] = None,
     enabled: bool = True,
@@ -127,11 +187,5 @@ def load_config(
     ``path`` forces a specific file (``--config``); otherwise the nearest
     ``fixcc.toml`` / ``pyproject.toml`` is used.
     """
-    if not enabled:
-        return {}
-    target = path or find_config(start)
-    if not target:
-        return {}
-    if not os.path.isfile(target):
-        raise ConfigError(f"no such configuration file: {target}")
-    return _normalise(_read_table(target))
+    values, _warnings, _path = load_config_checked(path, enabled, start)
+    return values

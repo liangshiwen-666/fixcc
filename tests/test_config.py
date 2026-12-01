@@ -11,7 +11,7 @@ from helpers import bootstrap
 bootstrap()
 
 from fixcc.cli import _apply_config, build_parser  # noqa: E402
-from fixcc.config import ConfigError, find_config, load_config  # noqa: E402
+from fixcc.config import ConfigError, find_config, load_config, load_config_checked  # noqa: E402
 
 
 def write(folder, name, body):
@@ -74,6 +74,42 @@ class LoadConfigTest(unittest.TestCase):
             path = write(folder, "fixcc.toml", "this is not toml [[[\n")
             with self.assertRaises(ConfigError):
                 load_config(path=path)
+
+
+class ValidationTest(unittest.TestCase):
+    def _warnings(self, body):
+        with tempfile.TemporaryDirectory() as folder:
+            path = write(folder, "fixcc.toml", body)
+            _values, warnings, _path = load_config_checked(path=path)
+        return warnings
+
+    def test_unknown_key_is_reported_with_a_hint(self):
+        warnings = self._warnings('[fixcc]\nmax_distace = 5\n')
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("unknown key 'max_distace'", warnings[0])
+        self.assertIn("max_distance", warnings[0])
+
+    def test_bad_only_value_is_reported(self):
+        warnings = self._warnings('[fixcc]\nonly = "al"\n')
+        self.assertIn("must be one of all/spelling", warnings[0])
+
+    def test_bad_boolean_is_reported(self):
+        warnings = self._warnings('[fixcc]\nbackup = "yes"\n')
+        self.assertIn("must be a boolean", warnings[0])
+
+    def test_bad_max_distance_is_reported(self):
+        warnings = self._warnings('[fixcc]\nmax_distance = 0\n')
+        self.assertIn("positive integer", warnings[0])
+
+    def test_valid_config_has_no_warnings(self):
+        self.assertEqual(self._warnings('[fixcc]\nonly = "all"\nbackup = false\n'), [])
+
+    def test_unknown_key_is_not_applied(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = write(folder, "fixcc.toml", '[fixcc]\nmax_distace = 5\n')
+            values, _warnings, _path = load_config_checked(path=path)
+        self.assertNotIn("max_distace", values)
+        self.assertNotIn("max_distance", values)
 
 
 class FindConfigTest(unittest.TestCase):

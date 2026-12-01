@@ -103,6 +103,7 @@ fixcc --dry-run --diff main.c         # preview the unified diff only
 fixcc --only=spelling main.c          # only 'did you mean' fixes (narrow)
 fixcc --json main.c                   # machine-readable plan, for agents/CI
 fixcc --apply-plan plan.json          # apply a plan an agent edited
+fixcc --list-fixits main.c            # list suggestions, change nothing
 fixcc --no-recheck main.c             # do not re-run the compiler afterwards
 fixcc --max-rounds 5 main.c           # fix/rebuild up to 5 times (default 3)
 fixcc --max-distance 3 main.c         # infer names up to 3 edits away
@@ -306,6 +307,14 @@ advice = true
 ```bash
 fixcc --config team.toml main.c    # use a specific file
 fixcc --no-config main.c           # ignore configuration entirely
+```
+
+Unknown keys and unusable values are reported (with a "did you mean" hint) and
+ignored, so a typo such as `max_distace` no longer silently does nothing:
+
+```
+fixcc: team.toml: unknown key 'max_distace' (did you mean 'max_distance'?)
+fixcc: team.toml: key 'only' must be one of all/spelling
 ```
 
 ### Safety
