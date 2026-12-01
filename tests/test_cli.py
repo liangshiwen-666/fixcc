@@ -109,6 +109,71 @@ class ApplyPlanTest(unittest.TestCase):
         self.assertIn("invalid JSON", err)
 
 
+class ResponseFileTest(unittest.TestCase):
+    """``@args.txt`` support (CMake and friends pass flags this way)."""
+
+    def test_expands_a_response_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = os.path.join(folder, "a.c")
+            with open(source, "w", encoding="utf-8") as handle:
+                handle.write("int finish2(int n){return n;}\n"
+                             "int main(void){int r = finish(3);return r;}\n")
+            rsp = os.path.join(folder, "args.txt")
+            with open(rsp, "w", encoding="utf-8") as handle:
+                handle.write(f"{source}\n")
+            code, out, _ = run(["--yes", "--no-backup", "--no-color", "@" + rsp])
+            body = read_bytes(source)
+        self.assertIn("1 fix(es)", out)
+        self.assertIn(b"finish2", body)
+
+    def test_nested_response_files(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = os.path.join(folder, "a.c")
+            with open(source, "w", encoding="utf-8") as handle:
+                handle.write("int finish2(int n){return n;}\n"
+                             "int main(void){int r = finish(3);return r;}\n")
+            inner = os.path.join(folder, "inner.txt")
+            with open(inner, "w", encoding="utf-8") as handle:
+                handle.write(f"{source}\n")
+            outer = os.path.join(folder, "outer.txt")
+            with open(outer, "w", encoding="utf-8") as handle:
+                handle.write(f"@{inner}\n")
+            code, out, _ = run(["--yes", "--no-backup", "--no-color", "@" + outer])
+        self.assertIn("1 fix(es)", out)
+
+    def test_quoted_path_with_a_space(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = os.path.join(folder, "a b.c")
+            with open(source, "w", encoding="utf-8") as handle:
+                handle.write("int finish2(int n){return n;}\n"
+                             "int main(void){int r = finish(3);return r;}\n")
+            rsp = os.path.join(folder, "args.txt")
+            with open(rsp, "w", encoding="utf-8") as handle:
+                handle.write(f'"{source}"\n')
+            code, out, _ = run(["--yes", "--no-backup", "--no-color", "@" + rsp])
+            body = read_bytes(source)
+        self.assertIn("1 fix(es)", out)
+        self.assertIn(b"finish2", body)
+
+    def test_missing_response_file_is_an_error(self):
+        code, _, err = run(["@/definitely/not/here.txt"])
+        self.assertEqual(code, 3)
+        self.assertIn("response file not found", err)
+
+    def test_deep_nesting_is_rejected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            first = os.path.join(folder, "0.txt")
+            previous = first
+            for index in range(1, 15):
+                current = os.path.join(folder, f"{index}.txt")
+                with open(current, "w", encoding="utf-8") as handle:
+                    handle.write(f"@{previous}\n")
+                previous = current
+            code, _, err = run(["@" + previous])
+        self.assertEqual(code, 3)
+        self.assertIn("nested more than", err)
+
+
 class ListFixitsTest(unittest.TestCase):
     def test_lists_fixits_without_changing_anything(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -61,6 +61,93 @@ def _decode(raw: bytes) -> str:
     return raw.decode("utf-8", errors="replace")
 
 
+#: Maximum response-file nesting, matching GCC's own guard.
+_MAX_RESPONSE_DEPTH = 10
+
+
+def _split_response(text: str) -> List[str]:
+    """Split a response file the way GCC does.
+
+    Whitespace separates arguments and a quote at the start of an argument
+    groups until the matching quote.  A backslash escapes only when it precedes
+    whitespace, a quote or another backslash — a Windows path such as
+    ``C:\\Users\\me`` must survive intact.
+    """
+    tokens: List[str] = []
+    current: List[str] = []
+    quote = ""
+    started = False
+    index = 0
+    length = len(text)
+
+    while index < length:
+        char = text[index]
+
+        if char == "\\" and index + 1 < length:
+            following = text[index + 1]
+            if following.isspace() or following in "\\'\"": 
+                current.append(following)
+                started = True
+                index += 2
+                continue
+
+        if quote:
+            if char == quote:
+                quote = ""
+            else:
+                current.append(char)
+            started = True
+            index += 1
+            continue
+
+        if char in ("'", '"') and not started:
+            quote = char
+            started = True
+            index += 1
+            continue
+
+        if char.isspace():
+            if started:
+                tokens.append("".join(current))
+                current = []
+                started = False
+            index += 1
+            continue
+
+        current.append(char)
+        started = True
+        index += 1
+
+    if started:
+        tokens.append("".join(current))
+    return tokens
+
+
+def expand_response_files(
+    argv: Sequence[str], depth: int = 0
+) -> List[str]:
+    """Expand ``@file`` arguments into their contents, recursively."""
+    if depth > _MAX_RESPONSE_DEPTH:
+        raise FixCcError(
+            f"response files nested more than {_MAX_RESPONSE_DEPTH} deep"
+        )
+    result: List[str] = []
+    for token in argv:
+        if len(token) > 1 and token.startswith("@"):
+            path = token[1:]
+            if not os.path.isfile(path):
+                raise FixCcError(f"response file not found: {path}")
+            try:
+                with open(path, "r", encoding="utf-8", errors="replace") as handle:
+                    content = handle.read()
+            except OSError as exc:
+                raise FixCcError(f"cannot read response file {path}: {exc}") from exc
+            result.extend(expand_response_files(_split_response(content), depth + 1))
+        else:
+            result.append(token)
+    return result
+
+
 def _split_command(argv: Sequence[str]) -> Tuple[List[str], List[str]]:
     """Split ``fixcc [options] -- <compiler command>`` into its two halves.
 
@@ -790,13 +877,19 @@ def _apply(
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = build_parser()
+    _harden_streams()
     head, command = _split_command(sys.argv[1:] if argv is None else argv)
+    try:
+        head = expand_response_files(head)
+        command = expand_response_files(command)
+    except FixCcError as exc:
+        sys.stderr.write(f"fixcc: {exc}\n")
+        return EXIT_ERROR
     args, extra = parser.parse_known_args(head)
     # Always present: an empty list means "use the default compiler command".
     args.command = command
     # Unknown flags are forwarded to the compiler.
     args.extra = extra
-    _harden_streams()
     _apply_config(args)
 
     if args.version:
