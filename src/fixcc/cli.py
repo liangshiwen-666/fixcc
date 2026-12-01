@@ -36,6 +36,19 @@ def _decode(raw: bytes) -> str:
     return raw.decode("utf-8", errors="replace")
 
 
+def _split_command(argv: Sequence[str]) -> Tuple[List[str], List[str]]:
+    """Split ``fixcc [options] -- <compiler command>`` into its two halves.
+
+    ``argparse.REMAINDER`` swallows the ``--`` separator, so the split is done
+    by hand: everything after the first ``--`` is the compiler command.
+    """
+    args = list(argv)
+    if "--" in args:
+        index = args.index("--")
+        return args[:index], args[index + 1 :]
+    return args, []
+
+
 def _build_command(args: argparse.Namespace) -> List[str]:
     if args.command:
         command = list(args.command)
@@ -121,12 +134,6 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("files", nargs="*", help="source files to check")
-    parser.add_argument(
-        "--",
-        dest="command",
-        nargs=argparse.REMAINDER,
-        help="run this compiler command instead of the default",
-    )
     parser.add_argument("-y", "--yes", action="store_true", help="accept every suggestion")
     parser.add_argument("-n", "--no", action="store_true", help="skip every suggestion")
     parser.add_argument("--dry-run", action="store_true", help="show diffs but never write")
@@ -184,7 +191,10 @@ def _harden_streams() -> None:
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = build_parser()
-    args = parser.parse_args(argv)
+    head, command = _split_command(sys.argv[1:] if argv is None else argv)
+    args = parser.parse_args(head)
+    # Always present: an empty list means "use the default compiler command".
+    args.command = command
     _harden_streams()
 
     if args.yes and args.no:
@@ -206,18 +216,30 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return EXIT_OK
 
         if not diagnostics:
-            sys.stderr.write(
-                f"fixcc: no diagnostics recognised (parser: {parser_name}, "
-                f"compiler exit {returncode})\n"
-            )
-            return EXIT_OK if returncode == 0 else EXIT_UNPARSED
+            if parser_name == "none":
+                # The compiler ran but we could not read its output at all.
+                sys.stderr.write(
+                    f"fixcc: could not parse compiler output "
+                    f"(compiler exit {returncode})\n"
+                )
+                if args.verbose:
+                    sys.stderr.write(output)
+                else:
+                    sys.stderr.write("  re-run with -v to see the raw output\n")
+                return EXIT_OK if returncode == 0 else EXIT_UNPARSED
+            # Parsed fine and found nothing: the file is clean.
+            sys.stdout.write("fixcc: no diagnostics - nothing to fix\n")
+            return EXIT_OK
 
         questions = _select(diagnostics, args.only)
         if not questions:
             sys.stdout.write(
                 f"fixcc: {len(diagnostics)} diagnostic(s), no applicable fixits "
-                f"(parser: {parser_name})\n"
+                f"(parser: {parser_name})"
             )
+            if args.only == "spelling":
+                sys.stdout.write("; try --only=all")
+            sys.stdout.write("\n")
             return EXIT_OK
 
         sources = _load_sources([fixit.span.file for _, fixit in questions])

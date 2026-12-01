@@ -72,11 +72,12 @@ def render_diff(before: bytes, after: bytes, path: str, context: int = 1) -> str
 
     before_text = before.decode("utf-8", errors="replace").splitlines(keepends=True)
     after_text = after.decode("utf-8", errors="replace").splitlines(keepends=True)
+    label = path.lstrip("/\\")
     diff = difflib.unified_diff(
         before_text,
         after_text,
-        fromfile=f"a/{path}",
-        tofile=f"b/{path}",
+        fromfile=f"a/{label}",
+        tofile=f"b/{label}",
         n=context,
     )
     return "".join(diff)

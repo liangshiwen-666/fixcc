@@ -7,13 +7,14 @@ import io
 import json
 import os
 import shutil
+import sys
 import tempfile
 import unittest
 from unittest import mock
 
 from helpers import fixture  # noqa: F401  (path bootstrap)
 
-from fixcc.cli import EXIT_APPLIED, EXIT_OK, main
+from fixcc.cli import EXIT_APPLIED, EXIT_OK, main, _split_command as split_command
 
 #: Some CI images have no GCC; those tests are skipped rather than failed.
 HAVE_GCC = shutil.which("gcc") is not None
@@ -31,6 +32,25 @@ def read_bytes(path):
         return handle.read()
 
 
+class SplitCommandTest(unittest.TestCase):
+    """``fixcc [options] -- <compiler command>`` must split on the first ``--``."""
+
+    def test_splits_at_double_dash(self):
+        head, command = split_command(["a.c", "--", "gcc", "-c", "a.c"])
+        self.assertEqual(head, ["a.c"])
+        self.assertEqual(command, ["gcc", "-c", "a.c"])
+
+    def test_keeps_flags_after_the_separator(self):
+        head, command = split_command(["--yes", "--", "gcc", "-fsyntax-only", "-O2", "a.c"])
+        self.assertEqual(head, ["--yes"])
+        self.assertEqual(command, ["gcc", "-fsyntax-only", "-O2", "a.c"])
+
+    def test_without_separator_nothing_is_a_command(self):
+        head, command = split_command(["a.c", "b.c"])
+        self.assertEqual(head, ["a.c", "b.c"])
+        self.assertEqual(command, [])
+
+
 class JsonReportTest(unittest.TestCase):
     def test_json_mode_reports_parsed_fixits(self):
         code, out, _ = run(["--json", fixture("undeclared.c")])
@@ -45,6 +65,31 @@ class JsonReportTest(unittest.TestCase):
         code, _, err = run([])
         self.assertEqual(code, 3)
         self.assertIn("no input files", err)
+
+    def test_clean_file_reports_nothing_to_fix(self):
+        """A file that compiles must not look like a parse failure."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "clean.c")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("int main(void) { return 0; }\n")
+            code, out, err = run([path])
+        self.assertEqual(code, EXIT_OK)
+        self.assertIn("nothing to fix", out)
+        self.assertEqual(err, "")
+
+    def test_unparseable_output_is_reported_as_such(self):
+        """A command whose output is not a diagnostic must say so."""
+        code, _, err = run(["--", sys.executable, "-c", "print('hello')"])
+        self.assertEqual(code, EXIT_OK)
+        self.assertIn("could not parse compiler output", err)
+        self.assertIn("-v", err)
+
+    @unittest.skipUnless(HAVE_GCC, "gcc not available")
+    def test_spelling_filter_hints_at_only_all(self):
+        code, out, _ = run([fixture("missing_semicolon.c")])
+        self.assertEqual(code, EXIT_OK)
+        self.assertIn("no applicable fixits", out)
+        self.assertIn("--only=all", out)
 
 
 class DryRunTest(unittest.TestCase):

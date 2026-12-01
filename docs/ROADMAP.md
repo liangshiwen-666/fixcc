@@ -33,7 +33,7 @@ assume ~10–15 h/week of part-time work with AI assistance.
 - [x] `tui.py` — `y/n/e/a/q/?` prompt with before/after preview.
 - [x] `rewriter.py` — descending single-pass splice, backup, dry-run.
 - [x] `cli.py` — default command, `-- <cmd>`, `--json`, `--verify`.
-- [x] 58 unit tests, all green.
+- [x] 66 unit tests, all green.
 
 **Exit criterion:** `fixcc jishu_pi.c` really patches a file and the patched
 file compiles. ✅ verified.
