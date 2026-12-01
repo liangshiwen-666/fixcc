@@ -7,8 +7,8 @@ assume ~10–15 h/week of part-time work with AI assistance.
 |---|---|---|---|
 | 0 探路 | 1 | collect real diagnostics, pick formats | ✅ done |
 | 1 MVP | 2 | parse → prompt → rewrite end to end | ✅ done |
-| 2 打磨 | 3–4 | daily-driver quality | ⏳ in progress |
-| 3 正式化 | 5–6 | publishable, CI, docs | ⏳ next |
+| 2 打磨 | 3–4 | daily-driver quality | ✅ done |
+| 3 正式化 | 5–6 | publishable, CI, docs | ⏳ in progress |
 | 4 开源 | 7 | release v0.1.0 | ⬜ |
 | 5 生态 | 8–9 | Clang, LSP adapter, agent mode | ⬜ |
 
@@ -51,13 +51,13 @@ file compiles. ✅ verified.
 - [ ] Use it on a real project for 10 consecutive days; fix what annoys you.
 - [ ] `--jobs N` for parallel *fixcc* runs (note: `-j` is already forwarded).
 
-## Phase 3 — 正式化 (weeks 5–6)
+## Phase 3 — 正式化 (weeks 5–6) ⏳
 
-- [ ] GitHub Actions matrix: Linux / macOS / Windows.
+- [x] GitHub Actions matrix: Linux / macOS / Windows, Python 3.9–3.13.
+- [x] `CONTRIBUTING.md`, issue templates, `good first issue` labels.
+- [x] `pre-commit` hook definition (`.pre-commit-hooks.yaml`).
 - [ ] Publish to PyPI (Trusted Publishing).
-- [ ] `CONTRIBUTING.md`, issue templates, `good first issue` labels.
 - [ ] Demo GIF in the README.
-- [ ] `pre-commit` hook example.
 - [ ] Versioning policy + changelog.
 
 ## Phase 4 — 开源 (week 7)

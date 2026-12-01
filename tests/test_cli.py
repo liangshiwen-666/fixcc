@@ -148,7 +148,8 @@ class JsonReportTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             source = os.path.join(folder, "a.c")
             with open(source, "w", encoding="utf-8") as handle:
-                handle.write("int mian(void) { return 0; }\n")
+                # No main, and no near-miss definition to suggest.
+                handle.write("int foo(void) { return 0; }\n")
             code, out, _ = run(["-o", os.path.join(folder, "app"), source])
         self.assertEqual(code, 2)
         self.assertIn("no fixable diagnostics", out)
@@ -165,8 +166,10 @@ class JsonReportTest(unittest.TestCase):
             code, out, _ = run(["--yes", "--no-backup", "-o", output, source])
             produced = output if os.path.isfile(output) else output + ".exe"
             self.assertTrue(os.path.isfile(produced), out)
+            with open(source, "r", encoding="utf-8") as handle:
+                self.assertIn("int main(void)", handle.read())
         self.assertEqual(code, EXIT_APPLIED)
-        self.assertIn("looks like a typo", out)
+        self.assertIn("1 fix(es) in 1 file(s)", out)
         self.assertIn("recheck ok", out)
 
     @unittest.skipUnless(HAVE_GCC and ASCII_TEMP, "needs gcc and an ASCII temp path")
