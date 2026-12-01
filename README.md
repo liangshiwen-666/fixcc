@@ -369,6 +369,7 @@ either fixes them or says exactly what to do:
 | `assignment-as-condition` | a direction: check for `=` vs `==` |
 | `array-out-of-bounds` | a direction: which indices are valid (e.g. `0..2` for `int[3]`) |
 | `switch-fallthrough` | a direction: add `break;` if unintended |
+| `namespace-typo` | replaces e.g. `st` with `std` |
 
 ```
   a.c:4:1  error
