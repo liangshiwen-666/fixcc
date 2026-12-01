@@ -15,7 +15,7 @@ Example ``fixcc.toml``::
     inject = true
     recheck = true
     infer = true
-    max_distance = 1
+    max_distance = 3
     advice = true
 """
 

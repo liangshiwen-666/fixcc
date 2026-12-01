@@ -11,6 +11,9 @@ independent modules so each can be tested (and reused) on its own.
 from __future__ import annotations
 
 __version__ = "0.1.0"
+__author__ = "fixcc contributors"
+__license__ = "MIT"
+__homepage__ = "https://github.com/your-name/fixcc"
 
 from .model import (  # noqa: E402
     Diagnostic,
@@ -27,6 +30,9 @@ from .tui import AutoPolicy, Decision, Prompter, Turn  # noqa: E402
 
 __all__ = [
     "__version__",
+    "__author__",
+    "__license__",
+    "__homepage__",
     "ApplyResult",
     "AutoPolicy",
     "Decision",

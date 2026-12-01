@@ -11,7 +11,7 @@ import subprocess
 import sys
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from . import __version__
+from . import __author__, __homepage__, __license__, __version__
 from .advice import advise, from_linker_output
 from .config import ConfigError, load_config
 from .infer import enrich
@@ -274,7 +274,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=None,
         metavar="N",
-        help="inference edit distance (default: 1; GCC/Clang already cover 1-2)",
+        help="inference edit distance (default: 3, unambiguous matches only)",
     )
     parser.add_argument(
         "--no-infer",
@@ -322,19 +322,46 @@ _REPORTED_COMPILERS = (
 )
 
 
-def _version_lines() -> List[str]:
-    """The ``--version`` block: short, but more than a bare number."""
+def _compiler_versions() -> List[str]:
+    """``name version`` for every compiler found on PATH."""
+    report = []
+    for name, _family, mode in _REPORTED_COMPILERS:
+        path = shutil.which(name)
+        if not path:
+            continue
+        version = ""
+        try:
+            completed = subprocess.run(
+                [path, "--version"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+            )
+            first = _decode(completed.stdout).strip().splitlines()
+            if first:
+                version = first[0]
+        except OSError:  # pragma: no cover - unreadable binary
+            version = "(unreadable)"
+        report.append(f"{name} {version}".rstrip())
+    return report
+
+
+def _version_lines(args: argparse.Namespace) -> List[str]:
+    """The ``--version`` block: environment, toolchain and authorship."""
+    compilers = _compiler_versions()
     lines = [f"fixcc {__version__}"]
     lines.append(
-        f"  python    {platform.python_version()} "
+        f"  python     {platform.python_version()} "
         f"({platform.python_implementation()})"
     )
-    lines.append(f"  platform  {platform.platform()}")
-    found = []
-    for name, family, _ in _REPORTED_COMPILERS:
-        if shutil.which(name):
-            found.append(name)
-    lines.append("  compilers " + (", ".join(found) if found else "none on PATH"))
+    lines.append(f"  platform   {platform.platform()}")
+    lines.append(
+        "  compilers  " + ("; ".join(compilers) if compilers else "none on PATH")
+    )
+    from .config import find_config
+
+    config = None if args.no_config else find_config(os.getcwd())
+    lines.append(f"  config     {config or 'none (using defaults)'}")
+    lines.append(f"  homepage   {__homepage__}")
+    lines.append(f"  author     {__author__}")
+    lines.append(f"  license    {__license__}")
     return lines
 
 
@@ -444,7 +471,7 @@ def _apply_config(args: argparse.Namespace) -> None:
     if args.no_infer is None:
         args.no_infer = not config.get("infer", True)
     if args.max_distance is None:
-        args.max_distance = int(config.get("max_distance", 1))
+        args.max_distance = int(config.get("max_distance", 3))
     if args.no_advice is None:
         args.no_advice = not config.get("advice", True)
 
@@ -488,7 +515,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     _apply_config(args)
 
     if args.version:
-        sys.stdout.write("\n".join(_version_lines()) + "\n")
+        sys.stdout.write("\n".join(_version_lines(args)) + "\n")
         return EXIT_OK
 
     if len(args.files) == 1 and args.files[0] == "doctor" and not args.command:

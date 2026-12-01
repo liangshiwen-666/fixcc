@@ -17,6 +17,9 @@ category                        what fixcc offers
 ``format-mismatch``             a direction (which specifier is wrong)
 ``uninitialized``               a direction (initialise before use)
 ``type-mismatch``               a direction (which types differ)
+``assignment-as-condition``     a direction (check for ``=`` vs ``==``)
+``array-out-of-bounds``         a direction (which indices are valid)
+``switch-fallthrough``          a direction (add ``break;`` if unintended)
 ==============================  ==========================================
 
 Only *safe* fixes become fixits.  Inserting an include is safe; guessing a
@@ -84,6 +87,13 @@ _FUNCTION_LIBS: Dict[str, str] = {
 #: ``implicit declaration of function 'printf'``
 _IMPLICIT_RE = re.compile(
     r"implicit declaration of function\s+['‘](?P<name>[A-Za-z_][A-Za-z0-9_]*)['’]",
+    re.IGNORECASE,
+)
+
+#: ``array subscript 5 is above array bounds of 'int[3]'``
+_ARRAY_BOUNDS_RE = re.compile(
+    r"array subscript (?P<index>\d+) is (?:above|outside) array bounds of "
+    r"'(?P<type>[^']*)\[(?P<size>\d+)\]'",
     re.IGNORECASE,
 )
 
@@ -168,6 +178,31 @@ def classify(diagnostic: Diagnostic) -> Optional[Advice]:
             "uninitialized",
             "this variable is read before being written; initialise it at the "
             "point of declaration",
+        )
+
+    if "suggest parentheses around assignment" in lowered or (
+        "assignment used as truth value" in lowered
+    ):
+        return Advice(
+            "assignment-as-condition",
+            "did you mean '==' instead of '='? GCC can add the parentheses, but "
+            "check the comparison is what you wanted",
+        )
+
+    match = _ARRAY_BOUNDS_RE.search(message)
+    if match:
+        size = int(match.group("size"))
+        return Advice(
+            "array-out-of-bounds",
+            f"index {match.group('index')} is outside the array; valid indices "
+            f"are 0..{size - 1} (size {size})",
+        )
+
+    if "fall through" in lowered or "implicit-fallthrough" in lowered:
+        return Advice(
+            "switch-fallthrough",
+            "this case falls through to the next one; add 'break;' if that is "
+            "not intended",
         )
 
     if "incompatible" in lowered and "argument" in lowered:

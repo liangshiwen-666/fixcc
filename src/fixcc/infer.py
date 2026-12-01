@@ -204,7 +204,14 @@ def enrich(
         if not candidates:
             continue
         same_file = [c for c in candidates if c.path == diagnostic.file]
-        _attach(diagnostic, (same_file or candidates)[0])
+        best = (same_file or candidates)[0]
+        # Refuse a guess when two candidates are equally near: a larger
+        # distance is only useful if the winner is unambiguous.
+        if len(candidates) > 1:
+            tied = damerau_levenshtein(candidates[1].name, target)
+            if tied == damerau_levenshtein(best.name, target):
+                continue
+        _attach(diagnostic, best)
     return list(diagnostics)
 
 
