@@ -26,6 +26,7 @@ dev = ["pytest>=7"]
 
 [project.scripts]
 fixcc = "fixcc.cli:main"
+fixcc-lsp = "fixcc.lsp:main"
 
 [project.urls]
 Homepage = "https://github.com/your-name/fixcc"

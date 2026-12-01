@@ -683,6 +683,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if len(args.files) == 1 and args.files[0] == "doctor" and not args.command:
         return _doctor(load_config(path=args.config, enabled=not args.no_config), args)
 
+    if len(args.files) == 1 and args.files[0] == "lsp" and not args.command:
+        from .lsp import main as lsp_main
+
+        return lsp_main([])
+
     if args.yes and args.no:
         parser.error("--yes and --no are mutually exclusive")
 

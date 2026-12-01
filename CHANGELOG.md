@@ -27,6 +27,9 @@ First public release. fixcc is a compiler wrapper that turns the compiler's
   recovered from the `^~~~` caret marker, and MSVC `error C2065: ...` headers.
   The right flag is injected automatically for `gcc`/`clang`, including
   versioned names.
+- **LSP server** — `fixcc-lsp` / `fixcc lsp` exposes the same fixits as
+  `textDocument/diagnostic` + `textDocument/codeAction` quick fixes (UTF-16
+  positions), so editors can offer them without the terminal prompt.
 - **Agent mode** — `--json` now emits a complete plan (including inferred
   and advice edits) and `--apply-plan` applies a plan an agent has edited, then
   rebuilds. Each fixit carries its `file` and an `origin`.

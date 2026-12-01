@@ -205,6 +205,38 @@ The plan is plain JSON:
 `inferred` (fixcc's own spellchecker) or `advice` (the default diagnosis).
 `--apply-plan` shows a diff and asks before writing; `--yes` skips the prompt.
 
+### Editor integration (LSP)
+
+`fixcc-lsp` (or `fixcc lsp`) is a small language server that exposes the same
+fixits as **code actions**, so the terminal prompt is not the only way in:
+
+```json
+{"jsonrpc": "2.0", "id": 1, "method": "initialize"}
+{"jsonrpc": "2.0", "id": 2, "method": "textDocument/diagnostic",
+ "params": {"textDocument": {"uri": "file:///tmp/a.c"}}}
+{"jsonrpc": "2.0", "id": 3, "method": "textDocument/codeAction",
+ "params": {"textDocument": {"uri": "file:///tmp/a.c"},
+            "range": {"start": {"line": 0, "character": 0},
+                      "end": {"line": 0, "character": 0}},
+            "context": {"diagnostics": []}}}
+```
+
+It speaks LSP over stdio with `Content-Length` framing, reports
+`positionEncoding: utf-16`, and returns `quickfix` actions whose `edit.changes`
+contain the exact `TextEdit`. Example client config (VS Code):
+
+```json
+{
+  "languageserver.fixcc": {
+    "command": "fixcc-lsp",
+    "args": []
+  }
+}
+```
+
+The server shells out to `gcc`/`clang` for the file, then runs the same
+inference and advice layers as the CLI — one data path, two front ends.
+
 ### `fixcc doctor`
 
 ```
