@@ -222,7 +222,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
         sources = _load_sources([fixit.span.file for _, fixit in questions])
 
-        if args.yes:
+        # A dry run that silently does nothing is useless in a pipe or CI, so a
+        # non-interactive --dry-run previews every suggestion. Nothing is ever
+        # written in that mode, so there is no risk in accepting them all.
+        accept_all = args.yes or (args.dry_run and not sys.stdin.isatty())
+
+        if accept_all:
             accepted = [(sources[fixit.span.file], fixit) for _, fixit in questions]
         elif args.no:
             accepted = []

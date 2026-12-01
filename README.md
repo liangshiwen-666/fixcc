@@ -63,6 +63,28 @@ cd fixcc
 pip install -e .
 ```
 
+### WSL
+
+WSL is fully supported (tested on Ubuntu, Python 3.14, GCC 15.2 — the JSON
+parser is used, so spans are byte-exact). The repository ships a one-shot
+installer that creates a launcher in `~/.local/bin` and adds it to `PATH`:
+
+```bash
+bash scripts/install-wsl.sh
+fixcc --version
+```
+
+It installs nothing globally and needs no network: the launcher just runs
+`python3 -m fixcc` from `src/`, so edits on the Windows side apply immediately.
+
+> Ubuntu 24.04+ ships an externally-managed Python (PEP 668), so plain
+> `pip install -e .` is refused. Use the script above, or a venv:
+>
+> ```bash
+> python3 -m venv ~/.venv-fixcc && source ~/.venv-fixcc/bin/activate
+> pip install -e .
+> ```
+
 ---
 
 ## Usage
@@ -110,7 +132,9 @@ fixcc --verify main.c                 # recompile afterwards and report what is 
 - Custom input is validated: identifiers must stay identifiers, and anything with
   whitespace or newlines is refused.
 - When stdin is not a terminal, `fixcc` never blocks — it applies the `--yes` /
-  `--no` policy, so it is safe in scripts and CI.
+  `--no` policy, so it is safe in scripts and CI. A non-interactive
+  `--dry-run` previews every suggestion (it writes nothing, so there is nothing
+  to lose).
 
 ---
 

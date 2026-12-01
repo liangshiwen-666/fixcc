@@ -9,6 +9,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 from helpers import fixture  # noqa: F401  (path bootstrap)
 
@@ -65,6 +66,25 @@ class DryRunTest(unittest.TestCase):
     def test_no_applies_nothing(self):
         before = read_bytes(self.path)
         code, out, _ = run(["--no", self.path])
+        self.assertEqual(code, EXIT_OK)
+        self.assertIn("nothing applied", out)
+        self.assertEqual(read_bytes(self.path), before)
+
+    def test_non_interactive_dry_run_previews_everything(self):
+        """A dry run in a pipe must not silently do nothing."""
+        before = read_bytes(self.path)
+        with mock.patch("sys.stdin", io.StringIO("")):
+            code, out, _ = run(["--dry-run", "--diff", self.path])
+        self.assertEqual(code, EXIT_OK)
+        self.assertIn("would write", out)
+        self.assertIn("finish2", out)
+        self.assertEqual(read_bytes(self.path), before)
+
+    def test_non_interactive_without_dry_run_applies_nothing(self):
+        """Default policy without a TTY is to skip, never to block."""
+        before = read_bytes(self.path)
+        with mock.patch("sys.stdin", io.StringIO("")):
+            code, out, _ = run([self.path])
         self.assertEqual(code, EXIT_OK)
         self.assertIn("nothing applied", out)
         self.assertEqual(read_bytes(self.path), before)
