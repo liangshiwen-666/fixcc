@@ -93,7 +93,7 @@ It installs nothing globally and needs no network: the launcher just runs
 fixcc main.c                          # syntax-check, then ask per suggestion
 fixcc a.c b.c                         # several files at once
 fixcc -O2 -c main.c                   # your own flags - passed straight to gcc
-fixcc -o app main.c                   # build, then ask
+fixcc -o app main.c                   # build, then ask (linker typos too)
 fixcc -- gcc -fopenmp -c main.c       # explicit compiler command
 fixcc --yes main.c                    # accept everything (non-interactive)
 fixcc --no main.c                     # show what would change, change nothing
@@ -184,10 +184,12 @@ pass your own `-fdiagnostics-format` (disable with `--no-inject`).
   a missing `;`.
 - **One file at a time per prompt.** Suggestions are grouped per file and applied
   in a single pass, but the prompt order follows the compiler's output order.
-- **Only what the compiler can name.** A misspelled *definition* — `int mian()`
-  instead of `int main()` — is a perfectly valid identifier, so the compiler
-  emits no diagnostic at all and fixcc has nothing to offer. It reports
-  `compiler exited 1 with no fixable diagnostics` instead of pretending success.
+- **Linker typos are a heuristic.** A misspelled *definition* — `int mian()`
+  instead of `int main()` — is a valid identifier, so no compiler diagnostic
+  exists. fixcc reads `undefined reference to 'main'` and offers to rename the
+  nearest definition one edit away. The candidate must look like a definition
+  and be exactly one Damerau-Levenshtein step away, but it is still a guess:
+  always read the diff.
 - **No Clang support yet** (see [Roadmap](docs/ROADMAP.md)).
 - **No undo beyond the backup file.** `git diff` is your friend.
 

@@ -10,6 +10,7 @@ import sys
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from . import __version__
+from .linker import source_files, suggest_from_linker
 from .model import Diagnostic, FixCcError, FixIt, SourceFile
 from .parsers import parse_auto
 from .rewriter import apply_fixits, render_diff
@@ -86,6 +87,14 @@ def _run(command: Sequence[str]) -> Tuple[int, str]:
     except FileNotFoundError as exc:
         raise FixCcError(f"cannot run {command[0]!r}: {exc}") from exc
     return completed.returncode, _decode(completed.stdout)
+
+
+def _source_candidates(args: argparse.Namespace) -> List[str]:
+    """Source files to scan when the linker reports a missing symbol."""
+    candidates = list(args.files)
+    if args.command:
+        candidates.extend(arg for arg in args.command if not arg.startswith("-"))
+    return source_files(candidates)
 
 
 def _looks_like_typo(diagnostic: Diagnostic) -> bool:
@@ -244,6 +253,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if args.json:
             _emit_json(diagnostics, parser_name, command)
             return EXIT_OK
+
+        # No compiler diagnostic but a failed link: the symbol may simply be
+        # misspelled in a definition, which no compiler can see.
+        if not diagnostics and returncode != 0:
+            linked = suggest_from_linker(output, _source_candidates(args))
+            if linked:
+                diagnostics, parser_name = linked, "linker"
 
         if not diagnostics:
             if parser_name == "none":

@@ -151,6 +151,21 @@ class JsonReportTest(unittest.TestCase):
         self.assertNotIn("nothing to fix", out)
 
     @unittest.skipUnless(HAVE_GCC and ASCII_TEMP, "needs gcc and an ASCII temp path")
+    def test_linker_typo_is_fixed_and_the_binary_built(self):
+        """`int mian()` must be renameable to `main` via the linker hint."""
+        with tempfile.TemporaryDirectory() as folder:
+            source = os.path.join(folder, "a.c")
+            with open(source, "w", encoding="utf-8") as handle:
+                handle.write("int mian(void) { return 0; }\n")
+            output = os.path.join(folder, "app")
+            code, out, _ = run(["--yes", "--no-backup", "-o", output, source])
+            produced = output if os.path.isfile(output) else output + ".exe"
+            self.assertTrue(os.path.isfile(produced), out)
+        self.assertEqual(code, EXIT_APPLIED)
+        self.assertIn("looks like a typo", out)
+        self.assertIn("recheck ok", out)
+
+    @unittest.skipUnless(HAVE_GCC and ASCII_TEMP, "needs gcc and an ASCII temp path")
     def test_builds_the_binary_after_fixing(self):
         """A wrapper must leave you with a binary, not just a patched file."""
         with tempfile.TemporaryDirectory() as folder:
