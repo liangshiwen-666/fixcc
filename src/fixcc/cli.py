@@ -1,0 +1,325 @@
+"""Command line entry point for fixcc."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+from typing import Dict, List, Optional, Sequence, Tuple
+
+from . import __version__
+from .model import Diagnostic, FixCcError, FixIt, SourceFile
+from .parsers import parse_auto
+from .rewriter import apply_fixits, render_diff
+from .tui import AutoPolicy, Decision, Prompter, Turn
+
+EXIT_OK = 0
+EXIT_APPLIED = 1
+EXIT_UNPARSED = 2
+EXIT_ERROR = 3
+
+#: Compiler names whose ``-fdiagnostics-format=json`` we know how to inject.
+_JSON_CAPABLE = ("gcc", "g++", "cc", "c++")
+
+
+def _decode(raw: bytes) -> str:
+    """Decode compiler output, tolerating a non-UTF-8 console codepage."""
+    for encoding in ("utf-8", "gbk", "cp936", "latin-1"):
+        try:
+            text = raw.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+        if "\ufffd" not in text:
+            return text
+    return raw.decode("utf-8", errors="replace")
+
+
+def _build_command(args: argparse.Namespace) -> List[str]:
+    if args.command:
+        command = list(args.command)
+    else:
+        if not args.files:
+            raise FixCcError("no input files; pass files or use `-- <compiler command>`")
+        command = [args.compiler, "-fsyntax-only", *args.files]
+
+    if args.inject and not args.no_inject:
+        base = os.path.basename(command[0]).lower()
+        if base.startswith(_JSON_CAPABLE) and not any(
+            flag.startswith("-fdiagnostics-format") for flag in command
+        ):
+            command.insert(1, "-fdiagnostics-format=json")
+    return command
+
+
+def _run(command: Sequence[str]) -> Tuple[int, str]:
+    try:
+        completed = subprocess.run(list(command), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    except FileNotFoundError as exc:
+        raise FixCcError(f"cannot run {command[0]!r}: {exc}") from exc
+    return completed.returncode, _decode(completed.stdout)
+
+
+def _looks_like_typo(diagnostic: Diagnostic) -> bool:
+    """Fallback heuristic for suggestions GCC does not phrase as a question."""
+    if not diagnostic.fixits:
+        return False
+    return all(fixit.is_spelling for fixit in diagnostic.fixits)
+
+
+def _select(diagnostics: Sequence[Diagnostic], only: str) -> List[Tuple[Diagnostic, FixIt]]:
+    """Flatten diagnostics into ``(diagnostic, fixit)`` questions."""
+    selected: List[Tuple[Diagnostic, FixIt]] = []
+    for diagnostic in diagnostics:
+        if only == "spelling" and not (
+            diagnostic.is_spelling or _looks_like_typo(diagnostic)
+        ):
+            continue
+        for fixit in diagnostic.fixits:
+            selected.append((diagnostic, fixit))
+    return selected
+
+
+def _load_sources(paths: Sequence[str]) -> Dict[str, SourceFile]:
+    sources: Dict[str, SourceFile] = {}
+    for path in dict.fromkeys(paths):
+        if not os.path.isfile(path):
+            raise FixCcError(f"no such file: {path}")
+        sources[path] = SourceFile.load(path)
+    return sources
+
+
+def _simulate(accepted: Sequence[Tuple[SourceFile, FixIt]]) -> Dict[str, bytes]:
+    """Return the post-edit bytes per file without touching the disk."""
+    per_file: Dict[str, Tuple[SourceFile, List[FixIt]]] = {}
+    for source, fixit in accepted:
+        entry = per_file.setdefault(source.path, (source, []))
+        entry[1].append(fixit)
+    result: Dict[str, bytes] = {}
+    for path, (source, fixits) in per_file.items():
+        clone = SourceFile(path, source.data)
+        clone.apply([fixit.to_edit(source) for fixit in fixits])
+        result[path] = clone.data
+    return result
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="fixcc",
+        description=(
+            'Turn the compiler\'s "did you mean X?" into an interactive '
+            "yes / no / edit prompt."
+        ),
+        epilog=(
+            "examples:\n"
+            "  fixcc main.c                      # compile with gcc, then ask\n"
+            "  fixcc -- gcc -fopenmp -c main.c   # use your own command\n"
+            "  fixcc --yes main.c                # accept every suggestion\n"
+            "  fixcc --dry-run --diff main.c     # preview only, write nothing\n"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("files", nargs="*", help="source files to check")
+    parser.add_argument(
+        "--",
+        dest="command",
+        nargs=argparse.REMAINDER,
+        help="run this compiler command instead of the default",
+    )
+    parser.add_argument("-y", "--yes", action="store_true", help="accept every suggestion")
+    parser.add_argument("-n", "--no", action="store_true", help="skip every suggestion")
+    parser.add_argument("--dry-run", action="store_true", help="show diffs but never write")
+    parser.add_argument("--diff", action="store_true", help="print a unified diff of the result")
+    parser.add_argument(
+        "--only",
+        choices=("spelling", "all"),
+        default="spelling",
+        help="spelling: only 'did you mean' fixes (default); all: every fixit",
+    )
+    parser.add_argument(
+        "--backup", dest="backup", action="store_true", default=True,
+        help="keep a .fixcc.bak copy (default)",
+    )
+    parser.add_argument("--no-backup", dest="backup", action="store_false", help="no backup file")
+    parser.add_argument(
+        "--color", dest="color", action="store_true", default=None, help="force ANSI colour"
+    )
+    parser.add_argument("--no-color", dest="color", action="store_false", help="disable colour")
+    parser.add_argument("--json", action="store_true", help="print a JSON report and exit")
+    parser.add_argument(
+        "--verify", action="store_true", help="re-run the compiler after applying"
+    )
+    parser.add_argument("--compiler", default="gcc", help="compiler for the default command")
+    parser.add_argument(
+        "--no-inject", dest="no_inject", action="store_true",
+        help="do not add -fdiagnostics-format=json automatically",
+    )
+    parser.add_argument(
+        "--inject", dest="inject", action="store_true", default=True,
+        help="add -fdiagnostics-format=json for GCC (default)",
+    )
+    parser.add_argument("-v", "--verbose", action="store_true", help="show raw compiler output")
+    parser.add_argument(
+        "--force-tty",
+        action="store_true",
+        help="prompt even when stdin is not a terminal (testing, scripted demos)",
+    )
+    parser.add_argument("--version", action="version", version=f"fixcc {__version__}")
+    return parser
+
+
+def _harden_streams() -> None:
+    """Make piped output UTF-8 so a non-ASCII path can never raise."""
+    for stream in (sys.stdout, sys.stderr):
+        if stream is None or not hasattr(stream, "reconfigure"):
+            continue
+        if getattr(stream, "isatty", lambda: False)():
+            continue  # a real console already handles Unicode itself
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (ValueError, OSError):  # pragma: no cover - exotic streams
+            pass
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    _harden_streams()
+
+    if args.yes and args.no:
+        parser.error("--yes and --no are mutually exclusive")
+
+    try:
+        command = _build_command(args)
+        returncode, output = _run(command)
+        diagnostics, parser_name = parse_auto(output)
+
+        if args.verbose:
+            sys.stdout.write(output)
+            if output and not output.endswith("\n"):
+                sys.stdout.write("\n")
+
+        if not diagnostics:
+            sys.stderr.write(
+                f"fixcc: no diagnostics recognised (parser: {parser_name}, "
+                f"compiler exit {returncode})\n"
+            )
+            return EXIT_OK if returncode == 0 else EXIT_UNPARSED
+
+        if args.json:
+            _emit_json(diagnostics, parser_name, command)
+            return EXIT_OK
+
+        questions = _select(diagnostics, args.only)
+        if not questions:
+            sys.stdout.write(
+                f"fixcc: {len(diagnostics)} diagnostic(s), no applicable fixits "
+                f"(parser: {parser_name})\n"
+            )
+            return EXIT_OK
+
+        sources = _load_sources([fixit.span.file for _, fixit in questions])
+
+        if args.yes:
+            accepted = [(sources[fixit.span.file], fixit) for _, fixit in questions]
+        elif args.no:
+            accepted = []
+        else:
+            accepted = _interact(questions, sources, args)
+
+        if args.diff or args.dry_run:
+            for path, new_bytes in _simulate(accepted).items():
+                sys.stdout.write(render_diff(sources[path].original, new_bytes, path))
+
+        if not accepted:
+            sys.stdout.write("fixcc: nothing applied\n")
+            return EXIT_OK
+
+        result = apply_fixits(accepted, backup=args.backup, dry_run=args.dry_run)
+        sys.stdout.write(f"fixcc: {result.summary()}\n")
+        if result.backups:
+            sys.stdout.write("fixcc: backup at " + ", ".join(result.backups) + "\n")
+
+        if args.verify and not args.dry_run:
+            verify_command = [part for part in command if not part.startswith("-fdiagnostics-format")]
+            new_returncode, new_output = _run(verify_command)
+            remaining, _ = parse_auto(new_output)
+            sys.stdout.write(
+                f"fixcc: recheck exited {new_returncode}, {len(remaining)} diagnostic(s) left\n"
+            )
+
+        return EXIT_OK if args.dry_run else EXIT_APPLIED
+
+    except FixCcError as exc:
+        sys.stderr.write(f"fixcc: {exc}\n")
+        return EXIT_ERROR
+    except KeyboardInterrupt:
+        sys.stderr.write("\nfixcc: interrupted\n")
+        return EXIT_ERROR
+
+
+def _interact(
+    questions: Sequence[Tuple[Diagnostic, FixIt]],
+    sources: Dict[str, SourceFile],
+    args: argparse.Namespace,
+) -> List[Tuple[SourceFile, FixIt]]:
+    policy = AutoPolicy.ASK
+    prompter = Prompter(color=args.color, policy=policy, force_interactive=args.force_tty)
+    accepted: List[Tuple[SourceFile, FixIt]] = []
+    applied_all = False
+
+    for index, (diagnostic, fixit) in enumerate(questions, start=1):
+        source = sources[fixit.span.file]
+        if applied_all:
+            accepted.append((source, fixit))
+            continue
+        turn = Turn(diagnostic=diagnostic, fixit=fixit, source=source)
+        decision = prompter.ask(turn, index, len(questions))
+        if decision is Decision.ACCEPT:
+            accepted.append((source, fixit))
+        elif decision is Decision.ACCEPT_ALL:
+            accepted.append((source, fixit))
+            applied_all = True
+        elif decision is Decision.CUSTOM:
+            accepted.append((source, _with_text(fixit, prompter.last_custom)))
+        elif decision is Decision.QUIT:
+            break
+    return accepted
+
+
+def _with_text(fixit: FixIt, text: str) -> FixIt:
+    return FixIt(span=fixit.span, text=text, origin="user")
+
+
+def _emit_json(diagnostics, parser_name, command) -> None:
+    payload = {
+        "fixcc": __version__,
+        "parser": parser_name,
+        "command": list(command),
+        "diagnostics": [
+            {
+                "kind": d.kind,
+                "message": d.message,
+                "location": d.location(),
+                "option": d.option,
+                "fixits": [
+                    {
+                        "text": f.text,
+                        "origin": f.origin,
+                        "line": f.span.line,
+                        "byte_column": f.span.byte_column,
+                        "byte_length": f.span.byte_length,
+                    }
+                    for f in d.fixits
+                ],
+            }
+            for d in diagnostics
+        ],
+    }
+    json.dump(payload, sys.stdout, ensure_ascii=False, indent=2)
+    sys.stdout.write("\n")
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())

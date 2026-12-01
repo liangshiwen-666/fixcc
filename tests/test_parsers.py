@@ -1,0 +1,136 @@
+"""Tests for :mod:`fixcc.parsers`."""
+
+from __future__ import annotations
+
+import unittest
+
+from helpers import fixture  # noqa: F401  (path bootstrap)
+
+from fixcc.model import SourceFile
+from fixcc.parsers import parse_auto, parse_gcc_fixits, parse_gcc_json, parse_gcc_text
+
+GCC_JSON = """[{"kind": "error",
+  "message": "implicit declaration of function 'finish'; did you mean 'finish2'?",
+  "option": "-Wimplicit-function-declaration",
+  "children": [],
+  "column-origin": 1,
+  "locations": [{"caret": {"file": "a.c", "line": 14, "display-column": 13,
+                           "byte-column": 13, "column": 13}}],
+  "fixits": [{"start": {"file": "a.c", "line": 14, "byte-column": 13},
+              "next": {"file": "a.c", "line": 14, "byte-column": 19},
+              "string": "finish2"}],
+  "escape-source": false}]"""
+
+GCC_TEXT = """a.c: In function 'main':
+a.c:14:13: error: implicit declaration of function 'finish'; did you mean 'finish2'? [-Wimplicit-function-declaration]
+   14 |     int r = finish(start + end);
+      |             ^~~~~~
+      |             finish2
+"""
+
+GCC_FIXITS = GCC_TEXT + 'fix-it:"a.c":{14:13-14:19}:"finish2"\n'
+
+WINDOWS_TEXT = """C:\\work\\a.c:14:13: error: 'finish' undeclared; did you mean 'finish2'?
+   14 |     int r = finish(start + end);
+      |             ^~~~~~
+"""
+
+
+class GccJsonTest(unittest.TestCase):
+    def test_parses_fixit_span(self):
+        diagnostics = parse_gcc_json(GCC_JSON)
+        self.assertEqual(len(diagnostics), 1)
+        fixit = diagnostics[0].fixits[0]
+        self.assertEqual(fixit.span.line, 14)
+        self.assertEqual(fixit.span.byte_column, 13)
+        self.assertEqual(fixit.span.byte_length, 6)
+        self.assertEqual(fixit.text, "finish2")
+
+    def test_message_and_option(self):
+        diagnostic = parse_gcc_json(GCC_JSON)[0]
+        self.assertIn("did you mean", diagnostic.message)
+        self.assertEqual(diagnostic.option, "-Wimplicit-function-declaration")
+
+    def test_returns_none_for_non_json(self):
+        self.assertIsNone(parse_gcc_json(GCC_TEXT))
+
+    def test_tolerates_leading_noise(self):
+        noisy = "gcc: warning: something unrelated\n" + GCC_JSON
+        self.assertEqual(len(parse_gcc_json(noisy)), 1)
+
+    def test_skips_cross_line_fixits(self):
+        payload = GCC_JSON.replace('"line": 14, "byte-column": 19', '"line": 15, "byte-column": 1')
+        self.assertEqual(parse_gcc_json(payload)[0].fixits, [])
+
+
+class GccTextTest(unittest.TestCase):
+    def test_caret_span_and_suggestion(self):
+        diagnostics = parse_gcc_text(GCC_TEXT)
+        self.assertEqual(len(diagnostics), 1)
+        fixit = diagnostics[0].fixits[0]
+        self.assertEqual((fixit.span.byte_column, fixit.span.byte_length), (13, 6))
+        self.assertEqual(fixit.text, "finish2")
+        self.assertEqual(fixit.origin, "gcc-text")
+
+    def test_windows_drive_letter_path(self):
+        diagnostics = parse_gcc_text(WINDOWS_TEXT)
+        self.assertEqual(diagnostics[0].file, "C:\\work\\a.c")
+        self.assertEqual(diagnostics[0].line, 14)
+
+    def test_no_suggestion_yields_no_fixit(self):
+        text = "a.c:1:1: error: expected ';'\n    1 | int x\n      | ^\n"
+        self.assertEqual(parse_gcc_text(text)[0].fixits, [])
+
+    def test_returns_none_when_nothing_matches(self):
+        self.assertIsNone(parse_gcc_text("all good\n"))
+
+
+class GccFixitsTest(unittest.TestCase):
+    def test_attaches_fixit_line(self):
+        diagnostics = parse_gcc_fixits(GCC_FIXITS)
+        fixit = diagnostics[0].fixits[-1]
+        self.assertEqual(fixit.origin, "gcc-fixits")
+        self.assertEqual((fixit.span.byte_column, fixit.span.byte_length), (13, 6))
+
+    def test_insertion_fixit(self):
+        text = (
+            "a.c:3:9: error: expected ';'\n"
+            "    3 | int y = 1\n"
+            "      |         ^\n"
+            'fix-it:"a.c":{3:9-3:9}:";"\n'
+        )
+        fixit = parse_gcc_fixits(text)[0].fixits[-1]
+        self.assertTrue(fixit.is_insertion)
+        self.assertEqual(fixit.text, ";")
+
+    def test_returns_none_without_fixit_lines(self):
+        self.assertIsNone(parse_gcc_fixits(GCC_TEXT))
+
+
+class ParseAutoTest(unittest.TestCase):
+    def test_prefers_json(self):
+        _, name = parse_auto(GCC_JSON)
+        self.assertEqual(name, "gcc-json")
+
+    def test_falls_back_to_fixits(self):
+        _, name = parse_auto(GCC_FIXITS)
+        self.assertEqual(name, "gcc-fixits")
+
+    def test_falls_back_to_text(self):
+        diagnostics, name = parse_auto(GCC_TEXT)
+        self.assertEqual(name, "gcc-text")
+        self.assertEqual(len(diagnostics), 1)
+
+
+class EndToEndSpanTest(unittest.TestCase):
+    """The parsed byte column must address the right bytes on disk."""
+
+    def test_json_span_targets_the_identifier(self):
+        source = SourceFile("a.c", b"// filler\n" * 13 + b"    int r = finish(x);\n")
+        fixit = parse_gcc_json(GCC_JSON)[0].fixits[0]
+        start, end = fixit.span.resolve(source)
+        self.assertEqual(source.data[start:end], b"finish")
+
+
+if __name__ == "__main__":
+    unittest.main()
