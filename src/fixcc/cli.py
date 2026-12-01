@@ -291,7 +291,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 sys.stdout.write(render_diff(sources[path].original, new_bytes, path))
 
         if not accepted:
-            sys.stdout.write("fixcc: nothing applied\n")
+            if not sys.stdin.isatty() and not (args.yes or args.no):
+                sys.stdout.write(
+                    "fixcc: nothing applied (no terminal detected; "
+                    "use --yes to accept or --dry-run to preview)\n"
+                )
+            else:
+                sys.stdout.write("fixcc: nothing applied\n")
             return EXIT_OK
 
         result = apply_fixits(accepted, backup=args.backup, dry_run=args.dry_run)

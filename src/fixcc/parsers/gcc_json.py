@@ -23,28 +23,36 @@ _Fields = ("file", "line", "byte-column")
 
 
 def _extract_json(text: str) -> Optional[list]:
-    """Return the first JSON array in ``text``, or ``None``.
+    """Return every JSON array found in ``text``, concatenated.
 
-    GCC may prepend unrelated lines (for example ``gcc: error: ...``), so the
-    whole payload is not guaranteed to be valid JSON on its own.
+    GCC may prepend unrelated lines (for example ``gcc: error: ...``) and, when
+    several translation units are compiled in one go, it prints **one array per
+    unit** back to back (``[...][...]``).  Decoding with ``raw_decode`` in a
+    loop handles both cases.
     """
     stripped = text.strip()
     if not stripped:
         return None
-    try:
-        data = json.loads(stripped)
-        return data if isinstance(data, list) else None
-    except json.JSONDecodeError:
-        pass
-    start = stripped.find("[")
-    end = stripped.rfind("]")
-    if start == -1 or end <= start:
-        return None
-    try:
-        data = json.loads(stripped[start : end + 1])
-    except json.JSONDecodeError:
-        return None
-    return data if isinstance(data, list) else None
+
+    decoder = json.JSONDecoder()
+    collected: list = []
+    found = False
+    index = 0
+    while True:
+        start = stripped.find("[", index)
+        if start == -1:
+            break
+        try:
+            data, end = decoder.raw_decode(stripped, start)
+        except json.JSONDecodeError:
+            index = start + 1
+            continue
+        if isinstance(data, list):
+            collected.extend(data)
+            found = True
+        index = end
+    # An empty array is a valid, meaningful result ("no diagnostics").
+    return collected if found else None
 
 
 def _location(point: dict) -> Optional[tuple]:

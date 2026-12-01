@@ -56,6 +56,13 @@ class GccJsonTest(unittest.TestCase):
     def test_returns_none_for_non_json(self):
         self.assertIsNone(parse_gcc_json(GCC_TEXT))
 
+    def test_concatenated_arrays_are_merged(self):
+        """GCC prints one array per translation unit: [][]."""
+        second = GCC_JSON.replace('"finish2"', '"finish3"')
+        merged = parse_gcc_json(GCC_JSON + "\n" + second)
+        self.assertEqual(len(merged), 2)
+        self.assertEqual(merged[1].fixits[0].text, "finish3")
+
     def test_tolerates_leading_noise(self):
         noisy = "gcc: warning: something unrelated\n" + GCC_JSON
         self.assertEqual(len(parse_gcc_json(noisy)), 1)
