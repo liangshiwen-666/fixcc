@@ -103,6 +103,7 @@ fixcc --dry-run --diff main.c         # preview the unified diff only
 fixcc --only=all main.c               # also non-spelling fixits (`;`, `)`, ...)
 fixcc --json main.c                   # machine-readable report, for agents/CI
 fixcc --no-recheck main.c             # do not re-run the compiler afterwards
+fixcc --max-rounds 5 main.c           # fix/rebuild up to 5 times (default 3)
 ```
 
 fixcc is a **compiler wrapper**: any flag it does not recognise (`-O2`, `-c`,
@@ -110,8 +111,10 @@ fixcc is a **compiler wrapper**: any flag it does not recognise (`-O2`, `-c`,
 pass such a flag, `-fsyntax-only` is dropped so the real build happens.
 
 After applying fixes, fixcc **re-runs the compiler automatically** — a wrapper
-that leaves you without a binary is not much of a wrapper. The recheck line
-reports the new exit code and how many diagnostics are left.
+that leaves you without a binary is not much of a wrapper. It then loops: one
+typo often uncovers the next, so it keeps fixing and rebuilding until the build
+is clean or `--max-rounds` (default 3) is reached. The final line reports
+`build ok, no diagnostics left` or the remaining exit code.
 
 ### Keys at the prompt
 

@@ -170,7 +170,7 @@ class JsonReportTest(unittest.TestCase):
                 self.assertIn("int main(void)", handle.read())
         self.assertEqual(code, EXIT_APPLIED)
         self.assertIn("1 fix(es) in 1 file(s)", out)
-        self.assertIn("recheck ok", out)
+        self.assertIn("build ok", out)
 
     @unittest.skipUnless(HAVE_GCC and ASCII_TEMP, "needs gcc and an ASCII temp path")
     def test_builds_the_binary_after_fixing(self):
@@ -183,8 +183,8 @@ class JsonReportTest(unittest.TestCase):
             produced = output if os.path.isfile(output) else output + ".exe"
             self.assertTrue(os.path.isfile(produced), out)
         self.assertEqual(code, EXIT_APPLIED)
-        self.assertIn("recheck ok", out)
-        self.assertIn("0 diagnostic(s) left", out)
+        self.assertIn("build ok", out)
+        self.assertIn("no diagnostics left", out)
 
     @unittest.skipUnless(HAVE_GCC, "gcc not available")
     def test_spelling_filter_hints_at_only_all(self):

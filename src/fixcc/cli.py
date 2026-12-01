@@ -211,6 +211,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="add -fdiagnostics-format=json for GCC (default)",
     )
     parser.add_argument(
+        "--max-rounds",
+        type=int,
+        default=3,
+        metavar="N",
+        help="fix/rebuild rounds before stopping (default: 3)",
+    )
+    parser.add_argument(
         "--config",
         default=None,
         metavar="PATH",
@@ -273,6 +280,33 @@ def _apply_config(args: argparse.Namespace) -> None:
         args.no_recheck = not config.get("recheck", True)
 
 
+def _report_empty(parser_name: str, returncode: int, output: str, args, rounds: int = 1) -> int:
+    """Explain a round that produced nothing to fix. Returns the exit code."""
+    if parser_name == "none":
+        # The compiler ran but we could not read its output at all.
+        sys.stderr.write(
+            f"fixcc: could not parse compiler output "
+            f"(compiler exit {returncode})\n"
+        )
+        if args.verbose:
+            sys.stderr.write(output)
+        else:
+            sys.stderr.write("  re-run with -v to see the raw output\n")
+        return EXIT_OK if returncode == 0 else EXIT_UNPARSED
+    if returncode != 0:
+        # Nothing fixable, but the build still failed (link errors, missing
+        # files, ...). Saying "nothing to fix" and exiting 0 would hide it.
+        sys.stdout.write(
+            f"fixcc: compiler exited {returncode} with no fixable diagnostics\n"
+        )
+        return EXIT_UNPARSED
+    if rounds > 1:
+        sys.stdout.write("fixcc: build ok, no diagnostics left\n")
+    else:
+        sys.stdout.write("fixcc: no diagnostics - nothing to fix\n")
+    return EXIT_OK
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = build_parser()
     head, command = _split_command(sys.argv[1:] if argv is None else argv)
@@ -288,111 +322,96 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         parser.error("--yes and --no are mutually exclusive")
 
     try:
-        command = _build_command(args)
-        returncode, output = _run(command)
-        diagnostics, parser_name = parse_auto(output)
+        command_line = _build_command(args)
+        applied_total = 0
+        rounds = 0
 
-        if args.verbose:
-            sys.stdout.write(output)
-            if output and not output.endswith("\n"):
-                sys.stdout.write("\n")
+        # Fix, rebuild, fix again: one typo often uncovers the next one.
+        while True:
+            rounds += 1
+            returncode, output = _run(command_line)
+            diagnostics, parser_name = parse_auto(output)
 
-        # JSON mode is a pure report: always emit a payload, even when empty.
-        if args.json:
-            _emit_json(diagnostics, parser_name, command)
-            return EXIT_OK
+            if args.verbose:
+                sys.stdout.write(output)
+                if output and not output.endswith("\n"):
+                    sys.stdout.write("\n")
 
-        # No compiler diagnostic but a failed link: the symbol may simply be
-        # misspelled in a definition, which no compiler can see.
-        if not diagnostics and returncode != 0:
-            linked = suggest_from_linker(output, _source_candidates(args))
-            if linked:
-                diagnostics, parser_name = linked, "linker"
+            # JSON mode is a pure report: always emit a payload, even when empty.
+            if args.json:
+                _emit_json(diagnostics, parser_name, command_line)
+                return EXIT_OK
 
-        if not diagnostics:
-            if parser_name == "none":
-                # The compiler ran but we could not read its output at all.
-                sys.stderr.write(
-                    f"fixcc: could not parse compiler output "
-                    f"(compiler exit {returncode})\n"
-                )
-                if args.verbose:
-                    sys.stderr.write(output)
-                else:
-                    sys.stderr.write("  re-run with -v to see the raw output\n")
-                return EXIT_OK if returncode == 0 else EXIT_UNPARSED
+            # A failed link may point at a misspelled definition, which no
+            # compiler diagnostic can see.
             if returncode != 0:
-                # Nothing fixable, but the build still failed (link errors,
-                # missing files, ...). Saying "nothing to fix" and exiting 0
-                # would hide a real failure.
+                linked = suggest_from_linker(output, _source_candidates(args))
+                if linked:
+                    if not diagnostics:
+                        parser_name = "linker"
+                    diagnostics = list(diagnostics) + linked
+
+            if not diagnostics:
+                code = _report_empty(parser_name, returncode, output, args, rounds)
+                if args.dry_run:
+                    return EXIT_OK
+                return EXIT_APPLIED if applied_total and code == EXIT_OK else code
+
+            questions = _select(diagnostics, args.only)
+            if not questions:
                 sys.stdout.write(
-                    f"fixcc: compiler exited {returncode} "
-                    f"with no fixable diagnostics\n"
+                    f"fixcc: {len(diagnostics)} diagnostic(s), no applicable fixits "
+                    f"(parser: {parser_name})"
                 )
-                return EXIT_UNPARSED
-            # Parsed fine and found nothing: the file is clean.
-            sys.stdout.write("fixcc: no diagnostics - nothing to fix\n")
-            return EXIT_OK
+                if args.only == "spelling":
+                    sys.stdout.write("; try --only=all")
+                sys.stdout.write("\n")
+                return EXIT_APPLIED if applied_total else EXIT_OK
 
-        questions = _select(diagnostics, args.only)
-        if not questions:
-            sys.stdout.write(
-                f"fixcc: {len(diagnostics)} diagnostic(s), no applicable fixits "
-                f"(parser: {parser_name})"
-            )
-            if args.only == "spelling":
-                sys.stdout.write("; try --only=all")
-            sys.stdout.write("\n")
-            return EXIT_OK
+            sources = _load_sources([fixit.span.file for _, fixit in questions])
 
-        sources = _load_sources([fixit.span.file for _, fixit in questions])
+            # A dry run that silently does nothing is useless in a pipe or CI,
+            # so a non-interactive --dry-run previews every suggestion. Nothing
+            # is ever written in that mode, so there is nothing to lose.
+            accept_all = args.yes or (args.dry_run and not sys.stdin.isatty())
 
-        # A dry run that silently does nothing is useless in a pipe or CI, so a
-        # non-interactive --dry-run previews every suggestion. Nothing is ever
-        # written in that mode, so there is no risk in accepting them all.
-        accept_all = args.yes or (args.dry_run and not sys.stdin.isatty())
-
-        if accept_all:
-            accepted = [(sources[fixit.span.file], fixit) for _, fixit in questions]
-        elif args.no:
-            accepted = []
-        else:
-            accepted = _interact(questions, sources, args)
-
-        if args.diff or args.dry_run:
-            for path, new_bytes in _simulate(accepted).items():
-                sys.stdout.write(render_diff(sources[path].original, new_bytes, path))
-
-        if not accepted:
-            if not sys.stdin.isatty() and not (args.yes or args.no):
-                sys.stdout.write(
-                    "fixcc: nothing applied (no terminal detected; "
-                    "use --yes to accept or --dry-run to preview)\n"
-                )
+            if accept_all:
+                accepted = [(sources[fixit.span.file], fixit) for _, fixit in questions]
+            elif args.no:
+                accepted = []
             else:
-                sys.stdout.write("fixcc: nothing applied\n")
+                accepted = _interact(questions, sources, args)
+
+            if args.diff or args.dry_run:
+                for path, new_bytes in _simulate(accepted).items():
+                    sys.stdout.write(render_diff(sources[path].original, new_bytes, path))
+
+            if not accepted:
+                if not sys.stdin.isatty() and not (args.yes or args.no):
+                    sys.stdout.write(
+                        "fixcc: nothing applied (no terminal detected; "
+                        "use --yes to accept or --dry-run to preview)\n"
+                    )
+                else:
+                    sys.stdout.write("fixcc: nothing applied\n")
+                return EXIT_APPLIED if applied_total else EXIT_OK
+
+            result = apply_fixits(accepted, backup=args.backup, dry_run=args.dry_run)
+            _report(result, skipped=len(questions) - len(accepted), total=len(questions))
+            applied_total += result.total
+
+            if args.dry_run or args.no_recheck:
+                break
+            if rounds >= args.max_rounds:
+                sys.stdout.write(
+                    f"fixcc: stopping after {rounds} round(s); "
+                    f"run again to continue\n"
+                )
+                break
+
+        if args.dry_run:
             return EXIT_OK
-
-        result = apply_fixits(accepted, backup=args.backup, dry_run=args.dry_run)
-        _report(result, skipped=len(questions) - len(accepted), total=len(questions))
-
-        # The first compile failed, so re-run the command after patching:
-        # a wrapper that leaves you without a binary is not much of a wrapper.
-        if not args.dry_run and not args.no_recheck:
-            recheck = [part for part in command if not part.startswith("-fdiagnostics-format")]
-            new_returncode, new_output = _run(recheck)
-            remaining, _ = parse_auto(new_output)
-            if new_returncode == 0:
-                sys.stdout.write(
-                    f"fixcc: recheck ok, {len(remaining)} diagnostic(s) left\n"
-                )
-            else:
-                sys.stdout.write(
-                    f"fixcc: recheck exited {new_returncode}, "
-                    f"{len(remaining)} diagnostic(s) left\n"
-                )
-
-        return EXIT_OK if args.dry_run else EXIT_APPLIED
+        return EXIT_APPLIED if applied_total else EXIT_OK
 
     except (FixCcError, ConfigError) as exc:
         sys.stderr.write(f"fixcc: {exc}\n")
