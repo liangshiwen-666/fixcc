@@ -31,13 +31,23 @@ First public release. fixcc is a compiler wrapper that turns the compiler's
   classified and either fixed or given a concrete direction: missing
   `#include` (inserted at the top of the file, not at the caret), missing
   `-lm`/`-pthread`, missing `return`, missing header, format mismatch,
-  uninitialised use, type mismatch. Linker errors are read from `ld` output,
+  uninitialised use, type mismatch, assignment-as-condition (check for `=`
+  vs `==`), array-out-of-bounds (which indices are valid), switch-fallthrough
+  (add `break;` if unintended). Linker errors are read from `ld` output,
   which never appears in the JSON stream. `--no-advice` disables it.
 - **Inferred suggestions** — when a diagnostic carries no fixit (MSVC always,
   GCC/Clang when their spellchecker gives up), fixcc scans the source for a
   declared name one edit away and offers it. Candidates must be declarations,
   never uses; same-file matches win; distance is configurable with
   `--max-distance` / `max_distance`, and `--no-infer` disables it.
+- **Ambiguity guard on inferred names** — the default inference distance is now
+  3, and a candidate is only accepted when it is the **unique** closest match:
+  if two declarations are equally near, fixcc refuses to guess and says so.
+  That is what makes a larger distance safe to ship as the default.
+- **Richer `--version`** — `fixcc --version` prints a block instead of one
+  line: version, Python, platform, the compilers found on `PATH`, the config
+  file in use, homepage, author and licence. It is the block to attach to a
+  bug report.
 - **Linker typo inference** — a misspelled *definition* (`int mian()` instead of
   `int main()`) is a valid identifier no compiler can diagnose. fixcc reads
   `undefined reference to 'main'` and offers to rename the nearest definition

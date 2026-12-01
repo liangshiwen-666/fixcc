@@ -584,7 +584,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             questions = _select(diagnostics, args.only)
             if not questions:
                 _report_unfixable(diagnostics, args, parser_name)
-                return EXIT_APPLIED if applied_total else EXIT_OK
+                if applied_total:
+                    return EXIT_APPLIED
+                # A wrapper must not report success for a failed build.
+                return EXIT_UNPARSED if returncode != 0 else EXIT_OK
 
             sources = _load_sources([fixit.span.file for _, fixit in questions])
 

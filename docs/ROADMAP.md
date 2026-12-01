@@ -72,6 +72,10 @@ file compiles. ✅ verified.
 
 - [x] **Clang support** — `-fdiagnostics-parseable-fixits`, fixture-tested
       against recorded Clang output; a live Clang run in CI is still open.
+- [x] **More default diagnoses** — the default-diagnosis layer now also covers
+      assignment-as-condition, array-out-of-bounds and switch-fallthrough, and
+      the inference distance default is 3 with an ambiguity guard: a guess is
+      only accepted when the closest match is unique.
 - [ ] **LSP adapter** — expose the same fixits as code actions so the data has a
       second consumer (this is the cheap 1/3 of the original "L3" idea).
 - [ ] **Agent mode** — `--json` report → model decides *whether* and *what* →

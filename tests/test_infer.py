@@ -194,6 +194,48 @@ class EnrichTest(unittest.TestCase):
             self.assertEqual(fixit.span.file, target)
             self.assertEqual(fixit.text, "name")
 
+    def test_ambiguous_candidates_are_refused(self):
+        """Two names at the same distance must not produce a guess."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = write(
+                folder,
+                "t.c",
+                "int nxxa = 0;\nint nxxb = 0;\nint main(void) { return nxxx; }\n",
+            )
+            # Both candidates are exactly one edit from the target.
+            self.assertEqual(damerau_levenshtein("nxxa", "nxxx"), 1)
+            self.assertEqual(damerau_levenshtein("nxxb", "nxxx"), 1)
+            diagnostic = Diagnostic(
+                kind="error",
+                message="'nxxx' undeclared (first use in this function)",
+                file=path,
+                line=3,
+                byte_column=25,
+            )
+            result = enrich([diagnostic], [path])
+            self.assertEqual(result[0].fixits, [])
+
+    def test_unique_candidate_at_distance_three_is_accepted(self):
+        """With max_distance=3 a lone candidate three edits away is used."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = write(
+                folder,
+                "t.c",
+                "int name = 0;\nint main(void) { return nxxx; }\n",
+            )
+            self.assertEqual(damerau_levenshtein("name", "nxxx"), 3)
+            diagnostic = Diagnostic(
+                kind="error",
+                message="'nxxx' undeclared (first use in this function)",
+                file=path,
+                line=2,
+                byte_column=25,
+            )
+            result = enrich([diagnostic], [path], max_distance=3)
+            fixit = result[0].fixits[0]
+            self.assertEqual(fixit.text, "name")
+            self.assertEqual(fixit.origin, "inferred")
+
 
 class MsvcParserTest(unittest.TestCase):
     def test_parses_the_header(self):

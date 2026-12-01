@@ -50,6 +50,14 @@ class VersionTest(unittest.TestCase):
         self.assertIn("platform", out)
         self.assertIn("compilers", out)
 
+    def test_version_block_mentions_authorship(self):
+        code, out, _ = run(["--version"])
+        self.assertEqual(code, EXIT_OK)
+        self.assertIn("homepage", out)
+        self.assertIn("author", out)
+        self.assertIn("license", out)
+        self.assertIn("compilers", out)
+
     def test_doctor_reports_the_setup(self):
         code, out, _ = run(["doctor"])
         self.assertEqual(code, EXIT_OK)
@@ -227,7 +235,7 @@ class JsonReportTest(unittest.TestCase):
                 handle.write("int foo(void) { return 0; }\n")
             code, out, _ = run(["-o", os.path.join(folder, "app"), source])
         self.assertEqual(code, 2)
-        self.assertIn("no fixable diagnostics", out)
+        self.assertIn("none fixable", out)
         self.assertNotIn("nothing to fix", out)
 
     @unittest.skipUnless(HAVE_GCC and ASCII_TEMP, "needs gcc and an ASCII temp path")
@@ -264,7 +272,8 @@ class JsonReportTest(unittest.TestCase):
     @unittest.skipUnless(HAVE_GCC, "gcc not available")
     def test_spelling_filter_hints_at_only_all(self):
         code, out, _ = run([fixture("missing_semicolon.c")])
-        self.assertEqual(code, EXIT_OK)
+        # The build failed and nothing was applied.
+        self.assertEqual(code, 2)
         self.assertIn("none fixable", out)
         self.assertIn("--only=all", out)
         self.assertIn("no candidate found", out)

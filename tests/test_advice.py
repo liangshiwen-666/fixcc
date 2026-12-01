@@ -82,6 +82,30 @@ class ClassifyTest(unittest.TestCase):
         advice = classify(diagnostic("‘x’ is used uninitialized in this function"))
         self.assertEqual(advice.category, "uninitialized")
 
+    def test_assignment_as_condition(self):
+        advice = classify(
+            diagnostic("suggest parentheses around assignment used as truth value")
+        )
+        self.assertEqual(advice.category, "assignment-as-condition")
+        self.assertIn("==", advice.direction)
+        self.assertIsNone(advice.fixit_text)
+
+    def test_array_out_of_bounds(self):
+        advice = classify(
+            diagnostic("array subscript 5 is above array bounds of 'int[3]'")
+        )
+        self.assertEqual(advice.category, "array-out-of-bounds")
+        self.assertIn("0..2", advice.direction)
+        self.assertIsNone(advice.fixit_text)
+
+    def test_switch_fallthrough(self):
+        advice = classify(
+            diagnostic("this statement may fall through to the next case")
+        )
+        self.assertEqual(advice.category, "switch-fallthrough")
+        self.assertIn("break", advice.direction)
+        self.assertIsNone(advice.fixit_text)
+
     def test_unrelated_message_has_no_advice(self):
         self.assertIsNone(classify(diagnostic("expected ‘;’ before ‘return’")))
 

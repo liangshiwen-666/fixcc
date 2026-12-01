@@ -107,7 +107,7 @@ fixcc --max-rounds 5 main.c           # fix/rebuild up to 5 times (default 3)
 fixcc --max-distance 3 main.c         # infer names up to 3 edits away
 fixcc --no-infer main.c               # trust the compiler only
 fixcc --no-advice main.c              # skip the default diagnosis
-fixcc --version                       # version + environment
+fixcc --version                       # version + environment block
 fixcc doctor                          # check this machine is set up
 ```
 
@@ -137,10 +137,27 @@ is clean or `--max-rounds` (default 3) is reached. The final line reports
 
 | Code | Meaning |
 |---|---|
-| `0` | nothing to do, or everything skipped |
+| `0` | nothing to do, everything skipped, or a `--dry-run` preview |
 | `1` | at least one fix was written |
-| `2` | the compiler failed but no diagnostic could be parsed |
+| `2` | the build failed and nothing could be fixed (unparsed output, link error, or every fixit filtered out) |
 | `3` | fixcc itself failed (bad usage, missing file, ...) |
+
+### `fixcc --version`
+
+```
+$ fixcc --version
+fixcc 0.1.0
+  python     3.14.4 (CPython)
+  platform   Linux-6.6.114.1-microsoft-standard-WSL2-x86_64-with-glibc2.43
+  compilers  gcc gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+  config     none (using defaults)
+  homepage   https://github.com/your-name/fixcc
+  author     fixcc contributors
+  license    MIT
+```
+
+The same block is what you attach to a bug report: version, interpreter,
+platform, the compilers found on `PATH`, and the config file in use.
 
 ### `fixcc doctor`
 
@@ -156,7 +173,7 @@ fixcc doctor - fixcc 0.1.0
   ok config     none  using defaults
   ok write      /home/you/project  writable
 
-  defaults  only=spelling backup=yes color=auto compiler=gcc recheck=yes infer=yes max_distance=1
+  defaults  only=spelling backup=yes color=auto compiler=gcc recheck=yes infer=yes max_distance=3
 ```
 
 Read-only: it never modifies anything, so it is safe to run anywhere.
@@ -176,7 +193,7 @@ diff = false
 inject = true
 recheck = true
 infer = true
-max_distance = 1
+max_distance = 3
 advice = true
 ```
 
@@ -255,6 +272,9 @@ either fixes them or says exactly what to do:
 | `format-mismatch` | which conversion specifier is wrong |
 | `uninitialized` | initialise before use |
 | `type-mismatch` | which argument type differs |
+| `assignment-as-condition` | a direction: check for `=` vs `==` |
+| `array-out-of-bounds` | a direction: which indices are valid (e.g. `0..2` for `int[3]`) |
+| `switch-fallthrough` | a direction: add `break;` if unintended |
 
 ```
   a.c:4:1  error
@@ -269,12 +289,18 @@ either fixes them or says exactly what to do:
 
 Disable with `--no-advice` or `advice = false` in the config.
 
+> Some of these only appear once the compiler does real work:
+> `assignment-as-condition` needs `-Wall`, and `array-out-of-bounds` /
+> `switch-fallthrough` need optimisation and code generation, which
+> `-fsyntax-only` skips. Pass the flags you want — `fixcc -Wall -Wextra -O2 -c
+> a.c` — and fixcc forwards them untouched.
+
 ### Inferred suggestions
 
 GCC and Clang only offer `did you mean` when their own spellchecker finds a
 candidate within a short edit distance, and MSVC never suggests anything. When a
 diagnostic has no fixit, fixcc looks at the **source** and finds a declared name
-one edit away:
+a few edits away:
 
 ```
 b.c:3:1: error: ‘nxxx’ undeclared (first use in this function)
@@ -283,7 +309,9 @@ b.c:3:1: error: ‘nxxx’ undeclared (first use in this function)
 
 The candidate must be a declaration (a type, then a name, then `(`, `=`, `;`,
 `[` or `,`), so `return foo(1);` is never mistaken for a declaration of `foo`.
-Declarations in the same file win. The default distance is 1; raise it with
+Declarations in the same file win. The default distance is 3, and a guess is
+refused when two candidates are equally near: only the **unique** closest match
+is accepted, which is what makes a larger distance safe. Raise it further with
 `--max-distance N` (or `max_distance` in the config) when the compiler stays
 silent — GCC and Clang already cover 1–2 themselves. Disable with `--no-infer`.
 
