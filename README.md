@@ -124,6 +124,9 @@ fixcc main.cpp        # g++ automatically
 fixcc --compiler clang++ main.cpp
 ```
 
+C++ namespace typos are inferred too: `st::string` → `std::string`, because
+`st` is one edit away from the known namespace `std`.
+
 fixcc is a **compiler wrapper**: any flag it does not recognise (`-O2`, `-c`,
 `-o`, `-I`, `-D`, `-lm`, ...) is forwarded to the compiler untouched. Library
 flags (`-l`, `-L`) are moved behind the sources, where the linker can use them.

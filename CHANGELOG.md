@@ -27,6 +27,11 @@ First public release. fixcc is a compiler wrapper that turns the compiler's
   recovered from the `^~~~` caret marker, and MSVC `error C2065: ...` headers.
   The right flag is injected automatically for `gcc`/`clang`, including
   versioned names.
+- **MSVC** — `cl` is recognised as a compiler family: the default command uses
+  `/Zs` (syntax check only) and output flags such as `/c` or `/Fo` are dropped
+  for the diagnosis pass.
+- **C++ namespaces** — `st::string` is fixed to `std::string` (distance-1 match
+  against the known namespaces).
 - **C and C++** — the compiler now follows the file extension: `.c` stays on
   `gcc`, `.cpp`/`.cc`/`.cxx`/`.hpp` use `g++` (or `clang++`), `-x c++` forces
   C++, and `--compiler` always wins.
