@@ -132,6 +132,18 @@ def missing_name(message: str) -> Optional[str]:
     return None
 
 
+def score(candidate: str, target: str) -> Tuple[int, int]:
+    """Rank a candidate: edit distance first, then length difference.
+
+    The length difference breaks ties such as ``nxxx`` -> ``name`` (same length)
+    versus ``nxxx`` -> ``x`` (much shorter), which are the same edit distance.
+    """
+    return (
+        damerau_levenshtein(candidate, target),
+        abs(len(candidate) - len(target)),
+    )
+
+
 def near_miss(
     target: str, candidates: Sequence[Declaration], max_distance: int = 1
 ) -> List[Declaration]:
@@ -142,7 +154,7 @@ def near_miss(
             continue
         distance = damerau_levenshtein(candidate.name, target)
         if 0 < distance <= max_distance:
-            scored.append((distance, candidate))
+            scored.append((score(candidate.name, target), candidate))
     scored.sort(key=lambda item: (item[0], item[1].path, item[1].line))
     return [candidate for _, candidate in scored]
 
@@ -205,12 +217,12 @@ def enrich(
             continue
         same_file = [c for c in candidates if c.path == diagnostic.file]
         best = (same_file or candidates)[0]
-        # Refuse a guess when two candidates are equally near: a larger
+        # Refuse a guess when two candidates are equally good: a larger
         # distance is only useful if the winner is unambiguous.
-        if len(candidates) > 1:
-            tied = damerau_levenshtein(candidates[1].name, target)
-            if tied == damerau_levenshtein(best.name, target):
-                continue
+        if len(candidates) > 1 and score(candidates[1].name, target) == score(
+            best.name, target
+        ):
+            continue
         _attach(diagnostic, best)
     return list(diagnostics)
 

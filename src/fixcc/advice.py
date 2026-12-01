@@ -93,7 +93,7 @@ _IMPLICIT_RE = re.compile(
 #: ``array subscript 5 is above array bounds of 'int[3]'``
 _ARRAY_BOUNDS_RE = re.compile(
     r"array subscript (?P<index>\d+) is (?:above|outside) array bounds of "
-    r"'(?P<type>[^']*)\[(?P<size>\d+)\]'",
+    r"['‘](?P<type>[^'’]*)\[(?P<size>\d+)\]['’]",
     re.IGNORECASE,
 )
 
