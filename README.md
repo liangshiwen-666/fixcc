@@ -184,6 +184,10 @@ pass your own `-fdiagnostics-format` (disable with `--no-inject`).
   a missing `;`.
 - **One file at a time per prompt.** Suggestions are grouped per file and applied
   in a single pass, but the prompt order follows the compiler's output order.
+- **Only what the compiler can name.** A misspelled *definition* — `int mian()`
+  instead of `int main()` — is a perfectly valid identifier, so the compiler
+  emits no diagnostic at all and fixcc has nothing to offer. It reports
+  `compiler exited 1 with no fixable diagnostics` instead of pretending success.
 - **No Clang support yet** (see [Roadmap](docs/ROADMAP.md)).
 - **No undo beyond the backup file.** `git diff` is your friend.
 

@@ -139,6 +139,18 @@ class JsonReportTest(unittest.TestCase):
         self.assertIn("-v", err)
 
     @unittest.skipUnless(HAVE_GCC and ASCII_TEMP, "needs gcc and an ASCII temp path")
+    def test_link_failure_is_not_reported_as_success(self):
+        """A file with no fixable diagnostic can still fail to build."""
+        with tempfile.TemporaryDirectory() as folder:
+            source = os.path.join(folder, "a.c")
+            with open(source, "w", encoding="utf-8") as handle:
+                handle.write("int mian(void) { return 0; }\n")
+            code, out, _ = run(["-o", os.path.join(folder, "app"), source])
+        self.assertEqual(code, 2)
+        self.assertIn("no fixable diagnostics", out)
+        self.assertNotIn("nothing to fix", out)
+
+    @unittest.skipUnless(HAVE_GCC and ASCII_TEMP, "needs gcc and an ASCII temp path")
     def test_builds_the_binary_after_fixing(self):
         """A wrapper must leave you with a binary, not just a patched file."""
         with tempfile.TemporaryDirectory() as folder:

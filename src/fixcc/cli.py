@@ -257,6 +257,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 else:
                     sys.stderr.write("  re-run with -v to see the raw output\n")
                 return EXIT_OK if returncode == 0 else EXIT_UNPARSED
+            if returncode != 0:
+                # Nothing fixable, but the build still failed (link errors,
+                # missing files, ...). Saying "nothing to fix" and exiting 0
+                # would hide a real failure.
+                sys.stdout.write(
+                    f"fixcc: compiler exited {returncode} "
+                    f"with no fixable diagnostics\n"
+                )
+                return EXIT_UNPARSED
             # Parsed fine and found nothing: the file is clean.
             sys.stdout.write("fixcc: no diagnostics - nothing to fix\n")
             return EXIT_OK
