@@ -5,7 +5,9 @@ from __future__ import annotations
 import io
 import unittest
 
-from helpers import fixture  # noqa: F401  (path bootstrap)
+from helpers import bootstrap
+
+bootstrap()
 
 from fixcc.model import Diagnostic, FixIt, SourceFile, Span
 from fixcc.tui import AutoPolicy, Decision, Prompter, Turn

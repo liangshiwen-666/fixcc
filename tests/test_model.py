@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import unittest
 
-from helpers import read_fixture  # noqa: F401  (path bootstrap)
+from helpers import bootstrap  # noqa: F401  (path bootstrap)
+
+bootstrap()
 
 from fixcc.model import (
     FixCcError,

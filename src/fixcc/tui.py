@@ -144,7 +144,6 @@ class Prompter:
         source = turn.source
         start, end = turn.fixit.span.resolve(source)
         line_start, line_end = source.line_bounds(turn.diagnostic.line)
-        line = source.data[line_start:line_end]
         head = source.data[line_start:start]
         tail = source.data[end:line_end]
         merged = head + turn.fixit.text.encode("utf-8") + tail

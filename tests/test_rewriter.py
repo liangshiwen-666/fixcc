@@ -6,7 +6,9 @@ import os
 import tempfile
 import unittest
 
-from helpers import fixture  # noqa: F401  (path bootstrap)
+from helpers import bootstrap
+
+bootstrap()
 
 from fixcc.model import FixIt, SourceFile, Span
 from fixcc.rewriter import apply_fixits, render_diff

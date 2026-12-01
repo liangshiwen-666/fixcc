@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import unittest
 
-from helpers import fixture  # noqa: F401  (path bootstrap)
+from helpers import bootstrap
+
+bootstrap()
 
 from fixcc.model import SourceFile
 from fixcc.parsers import parse_auto, parse_gcc_fixits, parse_gcc_json, parse_gcc_text

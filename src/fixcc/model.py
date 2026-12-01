@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Dict, Iterable, List, Optional, Tuple
+from typing import Iterable, List, Optional, Tuple
 
 #: Matches the "did you mean 'x'?" fragment GCC and clang put in a diagnostic.
 _SPELLING_RE = re.compile(r"did you mean", re.IGNORECASE)
@@ -76,9 +76,6 @@ class FixIt:
     def to_edit(self, source: "SourceFile") -> "Edit":
         start, end = self.span.resolve(source)
         return Edit(start=start, end=end, payload=self.text.encode("utf-8"))
-
-    def describe(self) -> str:
-        return f"insert {self.text!r}" if self.is_insertion else repr(self.text)
 
 
 @dataclass
@@ -218,10 +215,3 @@ def is_safe_custom_value(value: str, original: str) -> bool:
     if _IDENTIFIER_RE.match(original or ""):
         return bool(_IDENTIFIER_RE.match(value))
     return True
-
-
-def group_by_file(diagnostics: Iterable[Diagnostic]) -> Dict[str, List[Diagnostic]]:
-    grouped: Dict[str, List[Diagnostic]] = {}
-    for diagnostic in diagnostics:
-        grouped.setdefault(diagnostic.file, []).append(diagnostic)
-    return grouped

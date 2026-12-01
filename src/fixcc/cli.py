@@ -200,16 +200,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             if output and not output.endswith("\n"):
                 sys.stdout.write("\n")
 
+        # JSON mode is a pure report: always emit a payload, even when empty.
+        if args.json:
+            _emit_json(diagnostics, parser_name, command)
+            return EXIT_OK
+
         if not diagnostics:
             sys.stderr.write(
                 f"fixcc: no diagnostics recognised (parser: {parser_name}, "
                 f"compiler exit {returncode})\n"
             )
             return EXIT_OK if returncode == 0 else EXIT_UNPARSED
-
-        if args.json:
-            _emit_json(diagnostics, parser_name, command)
-            return EXIT_OK
 
         questions = _select(diagnostics, args.only)
         if not questions:
