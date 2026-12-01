@@ -293,7 +293,7 @@ class JsonReportTest(unittest.TestCase):
             code, out, _ = run([path])
         # The build failed and nothing was applied.
         self.assertEqual(code, 2)
-        self.assertIn("none fixable", out)
+        self.assertIn("build failed", out)
         self.assertIn("no candidate found", out)
         self.assertIn("--max-distance", out)
 
