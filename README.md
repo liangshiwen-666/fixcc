@@ -101,7 +101,8 @@ fixcc --yes main.c                    # accept everything (non-interactive)
 fixcc --no main.c                     # show what would change, change nothing
 fixcc --dry-run --diff main.c         # preview the unified diff only
 fixcc --only=spelling main.c          # only 'did you mean' fixes (narrow)
-fixcc --json main.c                   # machine-readable report, for agents/CI
+fixcc --json main.c                   # machine-readable plan, for agents/CI
+fixcc --apply-plan plan.json          # apply a plan an agent edited
 fixcc --no-recheck main.c             # do not re-run the compiler afterwards
 fixcc --max-rounds 5 main.c           # fix/rebuild up to 5 times (default 3)
 fixcc --max-distance 3 main.c         # infer names up to 3 edits away
@@ -162,6 +163,47 @@ fixcc 0.1.0
 
 The same block is what you attach to a bug report: version, interpreter,
 platform, the compilers found on `PATH`, and the config file in use.
+
+### Agent mode
+
+`--json` is the contract between fixcc and an agent: fixcc reports every edit it
+can make, the agent (a model, or you) removes or rewrites entries, fixcc applies
+the rest and rebuilds.
+
+```bash
+fixcc --json -o app main.c > plan.json     # 1. fixcc proposes
+# 2. edit plan.json: delete the fixits you do not want, or change "text"
+fixcc --apply-plan plan.json               # 3. fixcc applies + rebuilds
+```
+
+The plan is plain JSON:
+
+```json
+{
+  "fixcc": "0.1.0",
+  "command": ["gcc", "-fdiagnostics-format=json", "-o", "app", "main.c"],
+  "diagnostics": [
+    {
+      "kind": "error",
+      "message": "'ame' undeclared (first use in this function); did you mean 'name'?",
+      "fixits": [
+        {
+          "file": "main.c",
+          "text": "name",
+          "origin": "gcc-json",
+          "line": 4,
+          "byte_column": 1,
+          "byte_length": 3
+        }
+      ]
+    }
+  ]
+}
+```
+
+`origin` tells the agent where an edit came from: `gcc-json`, `gcc-fixits`,
+`inferred` (fixcc's own spellchecker) or `advice` (the default diagnosis).
+`--apply-plan` shows a diff and asks before writing; `--yes` skips the prompt.
 
 ### `fixcc doctor`
 

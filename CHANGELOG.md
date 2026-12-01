@@ -27,6 +27,9 @@ First public release. fixcc is a compiler wrapper that turns the compiler's
   recovered from the `^~~~` caret marker, and MSVC `error C2065: ...` headers.
   The right flag is injected automatically for `gcc`/`clang`, including
   versioned names.
+- **Agent mode** — `--json` now emits a complete plan (including inferred
+  and advice edits) and `--apply-plan` applies a plan an agent has edited, then
+  rebuilds. Each fixit carries its `file` and an `origin`.
 - **Two-pass build** — fixcc first runs a syntax-only pass (a real build stops at
   the first error), then the real command. `fixcc -o app a.c` now fixes what it
   can *and* leaves a working binary, even when the source was already clean.

@@ -16,7 +16,7 @@ from .advice import advise, from_linker_output
 from .config import ConfigError, load_config
 from .infer import enrich
 from .linker import source_files, suggest_from_linker
-from .model import Diagnostic, FixCcError, FixIt, SourceFile
+from .model import Diagnostic, FixCcError, FixIt, SourceFile, Span
 from .parsers import parse_auto
 from .rewriter import apply_fixits, render_diff
 from .tui import AutoPolicy, Decision, Prompter, Turn
@@ -284,6 +284,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="do not infer suggestions the compiler did not provide",
     )
     parser.add_argument(
+        "--apply-plan",
+        metavar="PATH",
+        help="apply a JSON plan produced by --json (agent mode)",
+    )
+    parser.add_argument(
         "--max-rounds",
         type=int,
         default=3,
@@ -535,6 +540,82 @@ def _report_empty(parser_name: str, returncode: int, output: str, args, rounds: 
     return EXIT_OK
 
 
+def _apply_plan(path: str, args: argparse.Namespace) -> int:
+    """Apply a JSON plan produced by ``--json``.
+
+    The plan is the contract between fixcc and an agent: fixcc reports what it
+    can fix, the agent (or the user) edits the list, fixcc applies the rest.
+    """
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            plan = json.load(handle)
+    except OSError as exc:
+        raise FixCcError(f"cannot read plan {path}: {exc}") from exc
+    except json.JSONDecodeError as exc:
+        raise FixCcError(f"invalid JSON in {path}: {exc}") from exc
+
+    edits = []
+    for diagnostic in plan.get("diagnostics") or []:
+        for fixit in diagnostic.get("fixits") or []:
+            try:
+                span = Span(
+                    fixit["file"],
+                    int(fixit["line"]),
+                    int(fixit["byte_column"]),
+                    int(fixit.get("byte_length", 0)),
+                )
+            except (KeyError, TypeError, ValueError) as exc:
+                raise FixCcError(f"malformed fixit in {path}: {exc}") from exc
+            edits.append(FixIt(span=span, text=str(fixit.get("text", "")),
+                               origin=str(fixit.get("origin", "plan"))))
+
+    if not edits:
+        sys.stdout.write("fixcc: plan contains no edits\n")
+        return EXIT_OK
+
+    sources = _load_sources([edit.span.file for edit in edits])
+    accepted = [(sources[edit.span.file], edit) for edit in edits]
+
+    if not args.yes:
+        for source, edit in accepted:
+            turn = Turn(
+                diagnostic=Diagnostic(
+                    kind="plan",
+                    message=f"plan edit from {path}",
+                    file=source.path,
+                    line=edit.span.line,
+                    byte_column=edit.span.byte_column,
+                ),
+                fixit=edit,
+                source=source,
+            )
+            prompter = Prompter(color=args.color, force_interactive=args.force_tty)
+            decision = prompter.ask(turn, 1, 1)
+            if decision is Decision.SKIP:
+                accepted.remove((source, edit))
+            elif decision is Decision.QUIT:
+                break
+
+    result = apply_fixits(accepted, backup=args.backup, dry_run=args.dry_run)
+    sys.stdout.write(f"fixcc: {result.summary()}\n")
+
+    if args.dry_run or args.no_recheck or not result.total:
+        return EXIT_OK if args.dry_run else (EXIT_APPLIED if result.total else EXIT_OK)
+
+    # The plan carries the command that produced it, so the build can be
+    # re-checked without guessing the flags.
+    command = plan.get("command")
+    if command:
+        build_rc, build_output = _run(command)
+        if build_rc == 0:
+            sys.stdout.write("fixcc: build ok\n")
+        else:
+            sys.stdout.write(f"fixcc: build failed (exit {build_rc})\n")
+            if args.verbose:
+                sys.stdout.write(build_output)
+    return EXIT_APPLIED
+
+
 def _prepare(
     diagnostics: List[Diagnostic], args: argparse.Namespace
 ) -> List[Diagnostic]:
@@ -606,6 +687,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         parser.error("--yes and --no are mutually exclusive")
 
     try:
+        if args.apply_plan:
+            return _apply_plan(args.apply_plan, args)
+
         command_line = _build_command(args)
         diag_command = _diagnosis_command(command_line)
         candidates = _source_candidates(args)
@@ -625,11 +709,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 if output and not output.endswith("\n"):
                     sys.stdout.write("\n")
 
+            # The report must contain everything fixcc can do, including
+            # inferred names and default advice, so an agent can act on it.
+            diagnostics = _prepare(diagnostics, args)
+
             if args.json:
                 _emit_json(diagnostics, parser_name, command_line)
                 return EXIT_OK
-
-            diagnostics = _prepare(diagnostics, args)
 
             if not diagnostics:
                 code = _report_empty(parser_name, returncode, output, args, rounds)
@@ -800,6 +886,7 @@ def _emit_json(diagnostics, parser_name, command) -> None:
                 "option": d.option,
                 "fixits": [
                     {
+                        "file": f.span.file,
                         "text": f.text,
                         "origin": f.origin,
                         "line": f.span.line,

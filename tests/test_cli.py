@@ -41,6 +41,73 @@ def read_bytes(path):
         return handle.read()
 
 
+class ApplyPlanTest(unittest.TestCase):
+    """Agent mode: fixcc reports, the agent edits, fixcc applies."""
+
+    def _plan(self, folder, edits, command=None):
+        path = os.path.join(folder, "plan.json")
+        payload = {
+            "fixcc": "0.1.0",
+            "command": command or [],
+            "diagnostics": [{"fixits": edits}],
+        }
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle)
+        return path
+
+    def test_applies_the_edits(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = os.path.join(folder, "a.c")
+            with open(source, "w", encoding="utf-8") as handle:
+                handle.write("int r = finish(x);\n")
+            plan = self._plan(folder, [{
+                "file": source, "text": "finish2",
+                "line": 1, "byte_column": 9, "byte_length": 6,
+            }])
+            code, out, _ = run(["--apply-plan", plan, "--yes", "--no-backup"])
+            with open(source, "r", encoding="utf-8") as handle:
+                body = handle.read()
+        self.assertEqual(code, EXIT_APPLIED)
+        self.assertIn("finish2", body)
+        self.assertIn("1 fix(es)", out)
+
+    def test_dry_run_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = os.path.join(folder, "a.c")
+            with open(source, "w", encoding="utf-8") as handle:
+                handle.write("int r = finish(x);\n")
+            plan = self._plan(folder, [{
+                "file": source, "text": "finish2",
+                "line": 1, "byte_column": 9, "byte_length": 6,
+            }])
+            code, _, _ = run(["--apply-plan", plan, "--yes", "--dry-run"])
+            with open(source, "r", encoding="utf-8") as handle:
+                body = handle.read()
+        self.assertEqual(code, EXIT_OK)
+        self.assertIn("finish(x)", body)
+
+    def test_empty_plan_is_not_an_error(self):
+        with tempfile.TemporaryDirectory() as folder:
+            plan = self._plan(folder, [])
+            code, out, _ = run(["--apply-plan", plan, "--yes"])
+        self.assertEqual(code, EXIT_OK)
+        self.assertIn("no edits", out)
+
+    def test_missing_plan_is_an_error(self):
+        code, _, err = run(["--apply-plan", "/definitely/not/here.json"])
+        self.assertEqual(code, 3)
+        self.assertIn("cannot read plan", err)
+
+    def test_malformed_plan_is_an_error(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "plan.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("{ not json")
+            code, _, err = run(["--apply-plan", path, "--yes"])
+        self.assertEqual(code, 3)
+        self.assertIn("invalid JSON", err)
+
+
 class VersionTest(unittest.TestCase):
     def test_version_block_mentions_the_environment(self):
         code, out, _ = run(["--version"])
