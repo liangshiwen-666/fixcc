@@ -16,6 +16,7 @@ from .advice import advise, from_linker_output
 from .config import ConfigError, load_config, load_config_checked
 from .infer import enrich
 from .linker import source_files, suggest_from_linker
+from .lsp import analyse
 from .model import Diagnostic, FixCcError, FixIt, SourceFile, Span
 from .parsers import parse_auto
 from .rewriter import apply_fixits, render_diff
@@ -162,7 +163,11 @@ def _split_command(argv: Sequence[str]) -> Tuple[List[str], List[str]]:
 
 
 #: Extensions that must be compiled and linked as C++.
-_CPP_SUFFIXES = (".cpp", ".cc", ".cxx", ".c++", ".cp", ".hpp", ".hh", ".hxx", ".h++")
+_CPP_SUFFIXES = (
+    ".cpp", ".cc", ".cxx", ".c++", ".cp", ".hpp", ".hh", ".hxx", ".h++",
+    # Objective-C++ is C++ with the ObjC runtime.
+    ".mm",
+)
 
 #: ``-x c++`` / ``-x cpp`` force C++ regardless of the file extension.
 _CPP_LANGUAGES = ("c++", "cpp", "c++-header")
@@ -430,6 +435,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--apply-plan",
         metavar="PATH",
         help="apply a JSON plan produced by --json (agent mode)",
+    )
+    parser.add_argument(
+        "--jobs",
+        type=int,
+        default=1,
+        metavar="N",
+        help="scan files in parallel with --list-fixits",
     )
     parser.add_argument(
         "--max-rounds",
@@ -719,6 +731,41 @@ def _report_empty(parser_name: str, returncode: int, output: str, args, rounds: 
     return EXIT_OK
 
 
+def _list_fixits_parallel(paths: Sequence[str], jobs: int, parser_name: str) -> int:
+    """Scan several files at once with a thread pool (read-only).
+
+    Each worker runs the compiler and the inference layers for one file; the
+    results are printed in the original order. Only the listing is
+    parallelised — applying edits stays serial and interactive.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=max(jobs, 1)) as pool:
+        results = list(pool.map(analyse, paths))
+
+    total = 0
+    for path, diagnostics in zip(paths, results):
+        if not diagnostics:
+            continue
+        for diagnostic in diagnostics:
+            sys.stdout.write(
+                f"{diagnostic.location()}: {diagnostic.kind}: {diagnostic.message}\n"
+            )
+            if diagnostic.fixits:
+                for fixit in diagnostic.fixits:
+                    total += 1
+                    action = (
+                        f"insert {fixit.text!r}"
+                        if fixit.is_insertion
+                        else repr(fixit.text)
+                    )
+                    sys.stdout.write(f"    [{fixit.origin}] {action}\n")
+            elif diagnostic.hint:
+                sys.stdout.write(f"    [hint] {diagnostic.hint}\n")
+    sys.stdout.write(f"fixcc: {total} fix(es) available (parser: {parser_name})\n")
+    return EXIT_OK
+
+
 def _list_fixits(diagnostics, parser_name: str) -> int:
     """Print the suggestions as a table and change nothing."""
     if not diagnostics:
@@ -903,6 +950,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         from .lsp import main as lsp_main
 
         return lsp_main([])
+
+    # --jobs only applies to the read-only listing; applying stays serial.
+    if args.list_fixits and args.jobs > 1 and len(args.files) > 1 and not args.command:
+        return _list_fixits_parallel(args.files, args.jobs, "parallel")
 
     if args.yes and args.no:
         parser.error("--yes and --no are mutually exclusive")

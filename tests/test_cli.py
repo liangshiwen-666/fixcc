@@ -174,6 +174,37 @@ class ResponseFileTest(unittest.TestCase):
         self.assertIn("nested more than", err)
 
 
+class ParallelListingTest(unittest.TestCase):
+    def test_jobs_scans_files_in_parallel(self):
+        from unittest import mock
+
+        from fixcc.model import Diagnostic, FixIt, Span
+
+        def fake_analyse(path):
+            return [Diagnostic(
+                kind="error",
+                message="'ame' undeclared",
+                file=path,
+                line=1,
+                byte_column=1,
+                fixits=[FixIt(span=Span(path, 1, 1, 3), text="name")],
+            )]
+
+        with mock.patch("fixcc.cli.analyse", fake_analyse):
+            code, out, _ = run(["--jobs", "3", "--list-fixits", "a.c", "b.c", "c.c"])
+        self.assertEqual(code, EXIT_OK)
+        self.assertEqual(out.count("fix(es) available"), 1)
+        self.assertIn("3 fix(es) available", out)
+        for name in ("a.c", "b.c", "c.c"):
+            self.assertIn(name, out)
+
+    def test_jobs_is_ignored_for_a_single_file(self):
+        with mock.patch("fixcc.cli.analyse") as analyse:
+            analyse.return_value = []
+            run(["--jobs", "4", "--list-fixits", "a.c"])
+        self.assertEqual(analyse.call_count, 0)
+
+
 class ListFixitsTest(unittest.TestCase):
     def test_lists_fixits_without_changing_anything(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -300,6 +331,11 @@ class PassThroughTest(unittest.TestCase):
 
     def test_x_cxx_forces_cpp_for_a_c_file(self):
         self.assertEqual(self._build(["-x", "c++", "a.c"])[0], "g++")
+
+    def test_objc_and_objcpp_extensions(self):
+        # .m is plain Objective-C (C family), .mm is Objective-C++.
+        self.assertEqual(self._build(["a.m"])[0], "gcc")
+        self.assertEqual(self._build(["a.mm"])[0], "g++")
 
     def test_msvc_uses_zs(self):
         command = self._build(["--compiler", "cl", "a.c"])

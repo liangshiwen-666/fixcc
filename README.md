@@ -107,6 +107,7 @@ fixcc --list-fixits main.c            # list suggestions, change nothing
 fixcc --no-recheck main.c             # do not re-run the compiler afterwards
 fixcc --max-rounds 5 main.c           # fix/rebuild up to 5 times (default 3)
 fixcc --max-distance 3 main.c         # infer names up to 3 edits away
+fixcc --list-fixits --jobs 4 *.c      # scan several files at once
 fixcc --no-infer main.c               # trust the compiler only
 fixcc --no-advice main.c              # skip the default diagnosis
 fixcc --version                       # version + environment block
@@ -392,6 +393,7 @@ either fixes them or says exactly what to do:
 | `array-out-of-bounds` | a direction: which indices are valid (e.g. `0..2` for `int[3]`) |
 | `switch-fallthrough` | a direction: add `break;` if unintended |
 | `namespace-typo` | replaces e.g. `st` with `std` |
+| `undeclared-name` | a direction: check the spelling and the include |
 
 ```
   a.c:4:1  error
