@@ -126,7 +126,7 @@ is clean or `--max-rounds` (default 3) is reached. The final line reports
 |---|---|
 | `y` | apply this suggestion |
 | `n` | skip it, leave the source untouched |
-| `e` | type your own replacement (validated) |
+| `e` | type your own replacement (validated; insertions only offer `y`/`n`) |
 | `a` | apply this one and every remaining suggestion |
 | `q` | stop, keeping what was already applied |
 | `?` | help |
@@ -255,6 +255,18 @@ The candidate must be a declaration (a type, then a name, then `(`, `=`, `;`,
 Declarations in the same file win. The default distance is 1; raise it with
 `--max-distance N` (or `max_distance` in the config) when the compiler stays
 silent — GCC and Clang already cover 1–2 themselves. Disable with `--no-infer`.
+
+A misspelled **type** gets a dedicated rule, because no edit distance would find
+it: `nmeint` ends with the keyword `int`, so fixcc offers `int`.
+
+When nothing can be offered, fixcc prints the diagnostics it could not fix plus
+the exact flags to try:
+
+```
+fixcc: 1 diagnostic(s), none fixable (parser: gcc-json)
+  fix.c:8:21: ‘nxxx’ undeclared (first use in this function)
+  no candidate found; try --only=all --max-distance 3
+```
 
 ---
 
