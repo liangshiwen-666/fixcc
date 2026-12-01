@@ -36,17 +36,23 @@ EXIT_ERROR = 3
 GCC = "gcc"
 CLANG = "clang"
 MSVC = "msvc"
+ZIG = "zig"
 
 
 def _compiler_family(compiler: str) -> str:
     """Classify a compiler executable as ``gcc``, ``clang`` or ``""``."""
     base = os.path.basename(compiler).lower()
+    # ``gcc.exe`` on Windows, ``zig.exe`` when a Windows zig is called from WSL.
+    if base.endswith(".exe"):
+        base = base[: -len(".exe")]
     if base in ("gcc", "g++", "cc", "c++") or base.startswith(("gcc-", "g++-")):
         return GCC
     if base in ("clang", "clang++") or base.startswith(("clang-", "clang++-")):
         return CLANG
     if base in ("cl", "cl.exe"):
         return MSVC
+    if base == "zig":
+        return ZIG
     return ""
 
 
@@ -223,6 +229,9 @@ def _build_command(args: argparse.Namespace) -> List[str]:
         fixcc -- gcc -o app a.c       -> gcc -o app a.c      (explicit)
     """
     compiler = _effective_compiler(args)
+    family = _compiler_family(compiler)
+    # ``zig cc`` is clang with a different driver name.
+    driver = [compiler, "cc"] if family == ZIG else [compiler]
     if args.command:
         command = list(args.command)
     else:
@@ -236,21 +245,23 @@ def _build_command(args: argparse.Namespace) -> List[str]:
             # resolves symbols that appear before them.
             plain = [flag for flag in extra if not flag.startswith(("-l", "-L"))]
             libs = [flag for flag in extra if flag.startswith(("-l", "-L"))]
-            command = [compiler, *plain, *args.files, *libs]
+            command = [*driver, *plain, *args.files, *libs]
         else:
-            syntax = "/Zs" if _compiler_family(compiler) == MSVC else "-fsyntax-only"
-            command = [compiler, syntax, *args.files]
+            syntax = "/Zs" if family == MSVC else "-fsyntax-only"
+            command = [*driver, syntax, *args.files]
 
     if getattr(args, "inject", True) and not getattr(args, "no_inject", False):
         family = _compiler_family(command[0])
         already = any(flag.startswith("-fdiagnostics") for flag in command)
-        if family in (GCC, CLANG) and not already:
+        if family in (GCC, CLANG, ZIG) and not already:
+            # Only GCC has a JSON format; clang and zig cc take fix-it lines.
             flag = (
                 "-fdiagnostics-format=json"
                 if family == GCC
                 else "-fdiagnostics-parseable-fixits"
             )
-            command.insert(1, flag)
+            # Insert after the driver, so 'zig cc' stays intact.
+            command.insert(len(driver), flag)
     return command
 
 
@@ -479,6 +490,7 @@ _REPORTED_COMPILERS = (
     ("gcc", GCC, "json"),
     ("clang", CLANG, "parseable-fixits"),
     ("cl", "msvc", "inferred"),
+    ("zig", "zig", "parseable-fixits"),
 )
 
 

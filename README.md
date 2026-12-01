@@ -394,6 +394,7 @@ either fixes them or says exactly what to do:
 | `switch-fallthrough` | a direction: add `break;` if unintended |
 | `namespace-typo` | replaces e.g. `st` with `std` |
 | `undeclared-name` | a direction: check the spelling and the include |
+| `undeclared-name` | a direction: check the spelling and the include |
 
 ```
   a.c:4:1  error

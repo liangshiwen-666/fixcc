@@ -29,6 +29,8 @@ First public release. fixcc is a compiler wrapper that turns the compiler's
   versioned names.
 - **`--jobs N`** — `--list-fixits` scans several files at once with a thread
   pool (read-only; applying stays serial and interactive).
+- **Zig** — `zig cc` is recognised as a driver (`--compiler zig`, or
+  `zig.exe` from WSL); no JSON format, so fix-it lines are used.
 - **Objective-C** — `.m` uses the C family, `.mm` uses C++; verified live with
   clang 21 on `-fsyntax-only`.
 - **Config validation** — unknown keys (with a "did you mean" hint) and

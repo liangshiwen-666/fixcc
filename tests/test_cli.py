@@ -332,6 +332,12 @@ class PassThroughTest(unittest.TestCase):
     def test_x_cxx_forces_cpp_for_a_c_file(self):
         self.assertEqual(self._build(["-x", "c++", "a.c"])[0], "g++")
 
+    def test_exe_suffix_is_recognised(self):
+        """``gcc.exe``/``zig.exe`` (Windows, or a Windows zig called from WSL)."""
+        self.assertEqual(self._build(["--compiler", "gcc.exe", "a.c"])[0], "gcc.exe")
+        command = self._build(["--compiler", "zig.exe", "a.c"])
+        self.assertEqual(command[:2], ["zig.exe", "cc"])
+
     def test_objc_and_objcpp_extensions(self):
         # .m is plain Objective-C (C family), .mm is Objective-C++.
         self.assertEqual(self._build(["a.m"])[0], "gcc")
