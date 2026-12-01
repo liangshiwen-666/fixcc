@@ -98,6 +98,10 @@ class Diagnostic:
     byte_column: int
     fixits: List[FixIt] = field(default_factory=list)
     option: Optional[str] = None
+    #: Diagnosis category from :mod:`fixcc.advice` ("" when unknown).
+    category: str = ""
+    #: Concrete next step for the user ("" when unknown).
+    hint: str = ""
 
     @property
     def is_spelling(self) -> bool:

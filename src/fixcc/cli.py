@@ -12,6 +12,7 @@ import sys
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from . import __version__
+from .advice import advise
 from .config import ConfigError, load_config
 from .infer import enrich
 from .linker import source_files, suggest_from_linker
@@ -129,17 +130,41 @@ def _looks_like_typo(diagnostic: Diagnostic) -> bool:
     return all(fixit.is_spelling for fixit in diagnostic.fixits)
 
 
+def _has_advice_fixit(diagnostic: Diagnostic) -> bool:
+    """True when :mod:`fixcc.advice` attached a safe default fix."""
+    return any(fixit.origin == "advice" for fixit in diagnostic.fixits)
+
+
 def _select(diagnostics: Sequence[Diagnostic], only: str) -> List[Tuple[Diagnostic, FixIt]]:
-    """Flatten diagnostics into ``(diagnostic, fixit)`` questions."""
+    """Flatten diagnostics into ``(diagnostic, fixit)`` questions.
+
+    ``spelling`` keeps the high-signal set: compiler suggestions, inferred
+    names, and the safe default fixes from :mod:`fixcc.advice`.
+    """
     selected: List[Tuple[Diagnostic, FixIt]] = []
     for diagnostic in diagnostics:
         if only == "spelling" and not (
-            diagnostic.is_spelling or _looks_like_typo(diagnostic)
+            diagnostic.is_spelling
+            or _looks_like_typo(diagnostic)
+            or _has_advice_fixit(diagnostic)
         ):
             continue
         for fixit in diagnostic.fixits:
             selected.append((diagnostic, fixit))
     return selected
+
+
+def _load_existing(paths: Sequence[str]) -> Dict[str, SourceFile]:
+    """Load the subset of ``paths`` that exists, ignoring the rest."""
+    loaded: Dict[str, SourceFile] = {}
+    for path in dict.fromkeys(paths):
+        if not os.path.isfile(path):
+            continue
+        try:
+            loaded[path] = SourceFile.load(path)
+        except OSError:
+            continue
+    return loaded
 
 
 def _load_sources(paths: Sequence[str]) -> Dict[str, SourceFile]:
@@ -232,6 +257,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--inject", dest="inject", action="store_true", default=None,
         help="add -fdiagnostics-format=json for GCC (default)",
+    )
+    parser.add_argument(
+        "--no-advice",
+        dest="no_advice",
+        action="store_true",
+        default=None,
+        help="do not add the default diagnosis (missing includes, -lm, ...)",
     )
     parser.add_argument(
         "--max-distance",
@@ -359,6 +391,7 @@ def _doctor(config: Dict[str, Any], args: argparse.Namespace) -> int:
             f"recheck={'no' if args.no_recheck else 'yes'}",
             f"infer={'no' if args.no_infer else 'yes'}",
             f"max_distance={args.max_distance}",
+            f"advice={'no' if args.no_advice else 'yes'}",
         ]
     )
     out.write("\n  defaults  " + defaults + "\n")
@@ -408,6 +441,8 @@ def _apply_config(args: argparse.Namespace) -> None:
         args.no_infer = not config.get("infer", True)
     if args.max_distance is None:
         args.max_distance = int(config.get("max_distance", 1))
+    if args.no_advice is None:
+        args.no_advice = not config.get("advice", True)
 
 
 def _report_empty(parser_name: str, returncode: int, output: str, args, rounds: int = 1) -> int:
@@ -493,6 +528,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             if diagnostics and not args.no_infer:
                 diagnostics = enrich(
                     diagnostics, _source_candidates(args), args.max_distance
+                )
+            if diagnostics and not args.no_advice:
+                diagnostics = advise(
+                    diagnostics, _load_existing(_source_candidates(args))
                 )
 
             if not diagnostics:

@@ -106,6 +106,7 @@ fixcc --no-recheck main.c             # do not re-run the compiler afterwards
 fixcc --max-rounds 5 main.c           # fix/rebuild up to 5 times (default 3)
 fixcc --max-distance 3 main.c         # infer names up to 3 edits away
 fixcc --no-infer main.c               # trust the compiler only
+fixcc --no-advice main.c              # skip the default diagnosis
 fixcc --version                       # version + environment
 fixcc doctor                          # check this machine is set up
 ```
@@ -175,6 +176,7 @@ inject = true
 recheck = true
 infer = true
 max_distance = 1
+advice = true
 ```
 
 ```bash
@@ -237,6 +239,34 @@ Three independent layers, each usable on its own:
 > covered by fixtures recorded from real Clang output (`tests/fixtures/clang_*`).
 > It has not been exercised against a live Clang in CI yet — if you hit a
 > difference, please open an issue with `fixcc -v` output.
+
+### Default diagnosis
+
+Without any flag, fixcc also classifies the common first-compile failures and
+either fixes them or says exactly what to do:
+
+| Category | What you get |
+|---|---|
+| `missing-include` | inserts `#include <stdio.h>` **at the top of the file** (GCC puts it at the caret, inside the body) |
+| `link-library` | tells you to add `-lm` / `-pthread` |
+| `missing-return` | points at the function that can fall off the end |
+| `missing-header` | check the spelling and the `-I` path |
+| `format-mismatch` | which conversion specifier is wrong |
+| `uninitialized` | initialise before use |
+| `type-mismatch` | which argument type differs |
+
+```
+  a.c:4:1  error
+  implicit declaration of function ‘printf’
+  [-Wimplicit-function-declaration]
+  hint  ‘printf’ is declared in <stdio.h>; add the include at the top of the file
+      4 | printf(“%d”,name);
+        | ^
+  fix   insert ‘#include <stdio.h>
+’
+```
+
+Disable with `--no-advice` or `advice = false` in the config.
 
 ### Inferred suggestions
 

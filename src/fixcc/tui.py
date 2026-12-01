@@ -117,6 +117,9 @@ class Prompter:
         if diagnostic.option:
             self._write(self._paint(f"  [{diagnostic.option}]", "2"))
             self._write("\n")
+        if diagnostic.hint:
+            self._write(self._paint(f"  hint  {diagnostic.hint}", "1;35"))
+            self._write("\n")
 
         line_text = source.line_text(diagnostic.line)
         start, end = fixit.span.resolve(source)

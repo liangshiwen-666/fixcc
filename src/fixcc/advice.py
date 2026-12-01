@@ -1,0 +1,236 @@
+"""Default diagnosis: classify common errors and offer concrete next steps.
+
+A compiler says *what* went wrong but rarely *what to do about it*.  This module
+looks at each diagnostic and assigns a category plus a concrete direction, and —
+when the fix is safe and unambiguous — attaches a fixit of its own.
+
+Everything here runs **by default**, without any flag, because these are the
+mistakes that account for most first-compile failures:
+
+==============================  ==========================================
+category                        what fixcc offers
+==============================  ==========================================
+``missing-include``             insert ``#include <...>`` at the top of the file
+``link-library``                add ``-lm`` / ``-pthread`` to the command
+``missing-return``              a direction (where the return is missing)
+``missing-header``              a direction (check the include path)
+``format-mismatch``             a direction (which specifier is wrong)
+``uninitialized``               a direction (initialise before use)
+``type-mismatch``               a direction (which types differ)
+==============================  ==========================================
+
+Only *safe* fixes become fixits.  Inserting an include is safe; guessing a
+return value is not, so those cases only get a direction.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Dict, List, Optional, Sequence
+
+from .model import Diagnostic, FixIt, SourceFile, Span
+
+#: Function name -> header that declares it.
+_FUNCTION_HEADERS: Dict[str, str] = {
+    # stdio
+    "printf": "stdio.h", "fprintf": "stdio.h", "sprintf": "stdio.h",
+    "snprintf": "stdio.h", "vprintf": "stdio.h", "scanf": "stdio.h",
+    "fscanf": "stdio.h", "sscanf": "stdio.h", "puts": "stdio.h",
+    "putchar": "stdio.h", "getchar": "stdio.h", "gets": "stdio.h",
+    "fgets": "stdio.h", "fputs": "stdio.h", "fopen": "stdio.h",
+    "fclose": "stdio.h", "fread": "stdio.h", "fwrite": "stdio.h",
+    "fseek": "stdio.h", "ftell": "stdio.h", "feof": "stdio.h",
+    "perror": "stdio.h", "remove": "stdio.h", "rename": "stdio.h",
+    # stdlib
+    "malloc": "stdlib.h", "calloc": "stdlib.h", "realloc": "stdlib.h",
+    "free": "stdlib.h", "exit": "stdlib.h", "atoi": "stdlib.h",
+    "atol": "stdlib.h", "atof": "stdlib.h", "rand": "stdlib.h",
+    "srand": "stdlib.h", "qsort": "stdlib.h", "bsearch": "stdlib.h",
+    "abs": "stdlib.h", "labs": "stdlib.h", "getenv": "stdlib.h",
+    "system": "stdlib.h",
+    # string
+    "strlen": "string.h", "strcpy": "string.h", "strncpy": "string.h",
+    "strcat": "string.h", "strncat": "string.h", "strcmp": "string.h",
+    "strncmp": "string.h", "strchr": "string.h", "strrchr": "string.h",
+    "strstr": "string.h", "strtok": "string.h", "memcpy": "string.h",
+    "memmove": "string.h", "memset": "string.h", "memcmp": "string.h",
+    # math
+    "sqrt": "math.h", "pow": "math.h", "sin": "math.h", "cos": "math.h",
+    "tan": "math.h", "asin": "math.h", "acos": "math.h", "atan": "math.h",
+    "atan2": "math.h", "log": "math.h", "log10": "math.h", "log2": "math.h",
+    "exp": "math.h", "floor": "math.h", "ceil": "math.h", "fabs": "math.h",
+    "round": "math.h", "fmod": "math.h", "fmax": "math.h", "fmin": "math.h",
+    # time
+    "time": "time.h", "clock": "time.h", "difftime": "time.h",
+    "localtime": "time.h", "gmtime": "time.h", "strftime": "time.h",
+    # posix
+    "open": "fcntl.h", "close": "unistd.h", "read": "unistd.h",
+    "write": "unistd.h", "sleep": "unistd.h", "usleep": "unistd.h",
+    "getpid": "unistd.h", "unlink": "unistd.h",
+}
+
+#: Function name -> linker flag that provides it.
+_FUNCTION_LIBS: Dict[str, str] = {
+    "sqrt": "-lm", "pow": "-lm", "sin": "-lm", "cos": "-lm", "tan": "-lm",
+    "asin": "-lm", "acos": "-lm", "atan": "-lm", "atan2": "-lm",
+    "log": "-lm", "log10": "-lm", "log2": "-lm", "exp": "-lm",
+    "floor": "-lm", "ceil": "-lm", "fabs": "-lm", "round": "-lm",
+    "fmod": "-lm", "fmax": "-lm", "fmin": "-lm",
+    "pthread_create": "-pthread", "pthread_join": "-pthread",
+    "pthread_mutex_lock": "-pthread", "pthread_mutex_unlock": "-pthread",
+}
+
+#: ``implicit declaration of function 'printf'``
+_IMPLICIT_RE = re.compile(
+    r"implicit declaration of function\s+['‘](?P<name>[A-Za-z_][A-Za-z0-9_]*)['’]",
+    re.IGNORECASE,
+)
+
+#: ``undefined reference to `sqrt'``
+_UNDEFINED_RE = re.compile(r"undefined reference to\s[`‘'\"](?P<name>[^’'\"]+)[’'\"]")
+
+
+class Advice:
+    """A category plus a concrete direction, and an optional safe fix."""
+
+    __slots__ = ("category", "direction", "fixit_text")
+
+    def __init__(self, category: str, direction: str, fixit_text: Optional[str] = None):
+        self.category = category
+        self.direction = direction
+        self.fixit_text = fixit_text
+
+    def __repr__(self) -> str:  # pragma: no cover - debugging aid
+        return f"<Advice {self.category}>"
+
+
+def classify(diagnostic: Diagnostic) -> Optional[Advice]:
+    """Return an :class:`Advice` for ``diagnostic``, or ``None``."""
+    message = diagnostic.message
+    lowered = message.lower()
+
+    match = _IMPLICIT_RE.search(message)
+    if match:
+        name = match.group("name")
+        header = _FUNCTION_HEADERS.get(name)
+        if header:
+            return Advice(
+                "missing-include",
+                f"'{name}' is declared in <{header}>; add the include at the top "
+                f"of the file",
+                f"#include <{header}>\n",
+            )
+        return Advice(
+            "missing-declaration",
+            f"'{name}' is used before it is declared; add a prototype or include "
+            f"the header that declares it",
+        )
+
+    match = _UNDEFINED_RE.search(message)
+    if match:
+        name = match.group("name")
+        flag = _FUNCTION_LIBS.get(name)
+        if flag:
+            return Advice(
+                "link-library",
+                f"'{name}' needs {flag}; add it to the link command",
+            )
+        return Advice(
+            "undefined-symbol",
+            f"'{name}' is not defined anywhere; check for a misspelled definition "
+            f"or a missing source file",
+        )
+
+    if "control reaches end of non-void function" in lowered:
+        return Advice(
+            "missing-return",
+            "this function returns a value but can fall off the end; add a "
+            "return before the closing brace",
+        )
+
+    if "no such file or directory" in lowered and "fatal error" in lowered:
+        return Advice(
+            "missing-header",
+            "the header was not found; check the spelling and the include path "
+            "(-I)",
+        )
+
+    if "format" in lowered and "expects argument" in lowered:
+        return Advice(
+            "format-mismatch",
+            "the conversion specifier and the argument types differ; check the "
+            "format string",
+        )
+
+    if "used uninitialized" in lowered or "uninitialized" in lowered:
+        return Advice(
+            "uninitialized",
+            "this variable is read before being written; initialise it at the "
+            "point of declaration",
+        )
+
+    if "incompatible" in lowered and "argument" in lowered:
+        return Advice(
+            "type-mismatch",
+            "the argument type does not match the parameter; check the declared "
+            "types",
+        )
+
+    return None
+
+
+def _already_included(source: SourceFile, header: str) -> bool:
+    pattern = re.compile(r"#\s*include\s*[<\"][^>\"]*" + re.escape(header) + r"[>\"]")
+    return bool(pattern.search(source.text()))
+
+
+def advise(
+    diagnostics: Sequence[Diagnostic],
+    sources: Dict[str, SourceFile],
+) -> List[Diagnostic]:
+    """Attach a category, a direction and (when safe) a fixit to each diagnostic.
+
+    Diagnostics are processed in order; a fixit is inserted at the top of the
+    file only when the header is not already included.
+    """
+    for diagnostic in diagnostics:
+        if diagnostic.category:
+            continue
+        advice = classify(diagnostic)
+        if advice is None:
+            continue
+        diagnostic.category = advice.category
+        diagnostic.hint = advice.direction
+
+        if not advice.fixit_text:
+            continue
+
+        if diagnostic.fixits:
+            if advice.category != "missing-include":
+                # The compiler already offered something; do not compete.
+                continue
+            # GCC inserts the include at the caret, which lands inside the
+            # function body.  Ours goes at the top of the file instead.
+            diagnostic.fixits = [
+                fixit
+                for fixit in diagnostic.fixits
+                if not fixit.text.lstrip().startswith("#include")
+            ]
+            if diagnostic.fixits:
+                continue
+
+        source = sources.get(diagnostic.file)
+        if source is None:
+            continue
+        header = advice.fixit_text.strip().split("<")[-1].rstrip(">\n")
+        if _already_included(source, header):
+            continue
+        diagnostic.fixits.insert(
+            0,
+            FixIt(
+                span=Span(diagnostic.file, 1, 1, 0),
+                text=advice.fixit_text,
+                origin="advice",
+            ),
+        )
+    return list(diagnostics)
