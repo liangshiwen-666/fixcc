@@ -511,7 +511,7 @@ repos:
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md). Release process: [docs/RELEASING.md](docs/RELEASING.md).
+See [CHANGELOG.md](CHANGELOG.md). Release process: [docs/RELEASING.md](docs/RELEASING.md), first-time PyPI setup: [docs/PYPI-SETUP.md](docs/PYPI-SETUP.md).
 
 ## License
 

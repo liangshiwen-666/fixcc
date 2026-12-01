@@ -1,5 +1,8 @@
 # Releasing fixcc
 
+> First-time setup (PyPI pending publisher, GitHub environment) is in
+> [PYPI-SETUP.md](PYPI-SETUP.md). This file is the recurring checklist.
+
 Releases are published to PyPI through **Trusted Publishing**, so no API token
 is stored anywhere.
 
