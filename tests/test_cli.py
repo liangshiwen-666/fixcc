@@ -63,7 +63,7 @@ class VersionTest(unittest.TestCase):
         self.assertEqual(code, EXIT_OK)
         self.assertIn("fixcc doctor", out)
         self.assertIn("defaults", out)
-        self.assertIn("only=spelling", out)
+        self.assertIn("only=all", out)
 
     def test_doctor_is_not_treated_as_a_file(self):
         """`fixcc doctor` must not try to compile a file named 'doctor'."""
@@ -239,6 +239,20 @@ class JsonReportTest(unittest.TestCase):
         self.assertNotIn("nothing to fix", out)
 
     @unittest.skipUnless(HAVE_GCC and ASCII_TEMP, "needs gcc and an ASCII temp path")
+    def test_builds_a_clean_file(self):
+        """`fixcc -o app ok.c` must still produce the binary."""
+        with tempfile.TemporaryDirectory() as folder:
+            source = os.path.join(folder, "ok.c")
+            with open(source, "w", encoding="utf-8") as handle:
+                handle.write("int main(void) { return 0; }\n")
+            output = os.path.join(folder, "app")
+            code, out, _ = run(["--no", "-o", output, source])
+            produced = output if os.path.isfile(output) else output + ".exe"
+            self.assertTrue(os.path.isfile(produced), out)
+        self.assertEqual(code, EXIT_OK)
+        self.assertIn("build ok", out)
+
+    @unittest.skipUnless(HAVE_GCC and ASCII_TEMP, "needs gcc and an ASCII temp path")
     def test_linker_typo_is_fixed_and_the_binary_built(self):
         """`int mian()` must be renameable to `main` via the linker hint."""
         with tempfile.TemporaryDirectory() as folder:
@@ -270,13 +284,18 @@ class JsonReportTest(unittest.TestCase):
         self.assertIn("no diagnostics left", out)
 
     @unittest.skipUnless(HAVE_GCC, "gcc not available")
-    def test_spelling_filter_hints_at_only_all(self):
-        code, out, _ = run([fixture("missing_semicolon.c")])
+    def test_unfixable_diagnostic_hints_at_only_all(self):
+        """A diagnostic with no candidate must say what to try next."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "a.c")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("int main(void) { return wibble(1); }\n")
+            code, out, _ = run([path])
         # The build failed and nothing was applied.
         self.assertEqual(code, 2)
         self.assertIn("none fixable", out)
-        self.assertIn("--only=all", out)
         self.assertIn("no candidate found", out)
+        self.assertIn("--max-distance", out)
 
 
 class DryRunTest(unittest.TestCase):

@@ -61,6 +61,12 @@ class ClassifyTest(unittest.TestCase):
         advice = classify(diagnostic("undefined reference to `wibble'"))
         self.assertEqual(advice.category, "undefined-symbol")
 
+    def test_missing_semicolon(self):
+        advice = classify(diagnostic("expected ‘,’ or ‘;’ before ‘return’"))
+        self.assertEqual(advice.category, "missing-semicolon")
+        self.assertIsNone(advice.fixit_text)
+        self.assertIn("previous statement", advice.direction)
+
     def test_missing_return(self):
         advice = classify(
             diagnostic("control reaches end of non-void function ‘main’")
@@ -107,7 +113,7 @@ class ClassifyTest(unittest.TestCase):
         self.assertIsNone(advice.fixit_text)
 
     def test_unrelated_message_has_no_advice(self):
-        self.assertIsNone(classify(diagnostic("expected ‘;’ before ‘return’")))
+        self.assertIsNone(classify(diagnostic("undefined label ‘foo’")))
 
 
 class AdviseTest(unittest.TestCase):

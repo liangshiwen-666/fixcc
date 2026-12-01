@@ -90,6 +90,11 @@ _IMPLICIT_RE = re.compile(
     re.IGNORECASE,
 )
 
+#: ``expected ‘,’ or ‘;’ before ‘return’``
+_SEMICOLON_RE = re.compile(
+    r"expected\b[^\n]*['‘];['’][^\n]*\bbefore\b", re.IGNORECASE
+)
+
 #: ``array subscript 5 is above array bounds of 'int[3]'``
 _ARRAY_BOUNDS_RE = re.compile(
     r"array subscript (?P<index>\d+) is (?:above|outside) array bounds of "
@@ -150,6 +155,13 @@ def classify(diagnostic: Diagnostic) -> Optional[Advice]:
             "undefined-symbol",
             f"'{name}' is not defined anywhere; check for a misspelled definition "
             f"or a missing source file",
+        )
+
+    if _SEMICOLON_RE.search(message):
+        return Advice(
+            "missing-semicolon",
+            "the previous statement is missing a ';'; add it at the end of that "
+            "line",
         )
 
     if "control reaches end of non-void function" in lowered:
@@ -238,6 +250,28 @@ def from_linker_output(output: str, paths: Sequence[str]) -> List[Diagnostic]:
     return found
 
 
+def _attach_semicolon(diagnostic: Diagnostic, source) -> None:
+    """Insert ``;`` at the end of the previous non-empty line."""
+    if source is None or diagnostic.fixits:
+        return
+    line = diagnostic.line - 1
+    while line >= 1 and not source.line_text(line).strip():
+        line -= 1
+    if line < 1:
+        return
+    text = source.line_text(line).rstrip()
+    if not text or text[-1] in ";{}":
+        return
+    column = len(text.encode("utf-8")) + 1
+    diagnostic.fixits.append(
+        FixIt(
+            span=Span(diagnostic.file, line, column, 0),
+            text=";",
+            origin="advice",
+        )
+    )
+
+
 def _already_included(source: SourceFile, header: str) -> bool:
     pattern = re.compile(r"#\s*include\s*[<\"][^>\"]*" + re.escape(header) + r"[>\"]")
     return bool(pattern.search(source.text()))
@@ -260,6 +294,10 @@ def advise(
             continue
         diagnostic.category = advice.category
         diagnostic.hint = advice.direction
+
+        if advice.category == "missing-semicolon":
+            _attach_semicolon(diagnostic, source=sources.get(diagnostic.file))
+            continue
 
         if not advice.fixit_text:
             continue

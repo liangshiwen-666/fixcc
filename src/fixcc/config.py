@@ -7,7 +7,7 @@ Command line flags always win over the file.
 Example ``fixcc.toml``::
 
     [fixcc]
-    only = "spelling"     # "spelling" | "all"
+    only = "all"          # "all" | "spelling"
     backup = true
     color = "auto"        # "auto" | "always" | "never"
     compiler = "gcc"

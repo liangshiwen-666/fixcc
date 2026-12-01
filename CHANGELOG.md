@@ -27,6 +27,13 @@ First public release. fixcc is a compiler wrapper that turns the compiler's
   recovered from the `^~~~` caret marker, and MSVC `error C2065: ...` headers.
   The right flag is injected automatically for `gcc`/`clang`, including
   versioned names.
+- **Two-pass build** — fixcc first runs a syntax-only pass (a real build stops at
+  the first error), then the real command. `fixcc -o app a.c` now fixes what it
+  can *and* leaves a working binary, even when the source was already clean.
+- **Missing semicolons are inferred** — GCC emits no fixit for the most common
+  beginner error, so fixcc inserts the `;` at the end of the previous line.
+- **Every fixit by default** — `--only` now defaults to `all`; `--only=spelling`
+  is the narrow mode.
 - **Default diagnosis** — without any flag, common first-compile failures are
   classified and either fixed or given a concrete direction: missing
   `#include` (inserted at the top of the file, not at the caret), missing

@@ -100,7 +100,7 @@ fixcc -- gcc -fopenmp -c main.c       # explicit compiler command
 fixcc --yes main.c                    # accept everything (non-interactive)
 fixcc --no main.c                     # show what would change, change nothing
 fixcc --dry-run --diff main.c         # preview the unified diff only
-fixcc --only=all main.c               # also non-spelling fixits (`;`, `)`, ...)
+fixcc --only=spelling main.c          # only 'did you mean' fixes (narrow)
 fixcc --json main.c                   # machine-readable report, for agents/CI
 fixcc --no-recheck main.c             # do not re-run the compiler afterwards
 fixcc --max-rounds 5 main.c           # fix/rebuild up to 5 times (default 3)
@@ -112,9 +112,13 @@ fixcc doctor                          # check this machine is set up
 ```
 
 fixcc is a **compiler wrapper**: any flag it does not recognise (`-O2`, `-c`,
-`-o`, `-I`, `-D`, `-lm`, ...) is forwarded to the compiler untouched. When you
-pass such a flag, `-fsyntax-only` is dropped so the real build happens. Library
+`-o`, `-I`, `-D`, `-lm`, ...) is forwarded to the compiler untouched. Library
 flags (`-l`, `-L`) are moved behind the sources, where the linker can use them.
+
+It always runs **two passes**: a syntax-only pass that reports *every* diagnostic
+(a real build stops at the first error), then the real command. So `fixcc -o app
+a.c` fixes what it can and still leaves you with a binary — including when the
+source was already clean.
 
 After applying fixes, fixcc **re-runs the compiler automatically** — a wrapper
 that leaves you without a binary is not much of a wrapper. It then loops: one
@@ -173,7 +177,7 @@ fixcc doctor - fixcc 0.1.0
   ok config     none  using defaults
   ok write      /home/you/project  writable
 
-  defaults  only=spelling backup=yes color=auto compiler=gcc recheck=yes infer=yes max_distance=3
+  defaults  only=all backup=yes color=auto compiler=gcc recheck=yes infer=yes max_distance=3
 ```
 
 Read-only: it never modifies anything, so it is safe to run anywhere.
@@ -185,7 +189,7 @@ the current directory or any parent. Command line flags always win.
 
 ```toml
 [fixcc]
-only = "spelling"     # "spelling" | "all"
+only = "all"          # "all" | "spelling"
 backup = true
 color = "auto"        # "auto" | "always" | "never"
 compiler = "gcc"
@@ -269,6 +273,7 @@ either fixes them or says exactly what to do:
 | `link-library` | tells you to add `-lm` / `-pthread` (also detected in `ld` output, which never reaches the JSON stream) |
 | `missing-return` | points at the function that can fall off the end |
 | `missing-header` | check the spelling and the `-I` path |
+| `missing-semicolon` | inserts the `;` at the end of the previous line |
 | `format-mismatch` | which conversion specifier is wrong |
 | `uninitialized` | initialise before use |
 | `type-mismatch` | which argument type differs |
@@ -331,9 +336,9 @@ fixcc: 1 diagnostic(s), none fixable (parser: gcc-json)
 
 ## Limitations
 
-- **Spelling suggestions only, by default.** `--only=spelling` keeps the prompt
-  focused on `did you mean` cases; `--only=all` includes mechanical fixits such as
-  a missing `;`.
+- **Every fixit, by default.** `--only=all` (the default) applies anything the
+  compiler or fixcc can fix, so `fixcc -o app a.c` usually leaves a working
+  binary. `--only=spelling` narrows it to `did you mean` cases.
 - **One file at a time per prompt.** Suggestions are grouped per file and applied
   in a single pass, but the prompt order follows the compiler's output order.
 - **Linker typos are a heuristic.** A misspelled *definition* — `int mian()`

@@ -226,7 +226,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--only",
         choices=("spelling", "all"),
         default=None,
-        help="spelling: only 'did you mean' fixes (default); all: every fixit",
+        help="all: every fixit (default); spelling: only 'did you mean' fixes",
     )
     parser.add_argument(
         "--backup", dest="backup", action="store_true", default=None,
@@ -455,7 +455,7 @@ def _apply_config(args: argparse.Namespace) -> None:
         start=os.getcwd(),
     )
     if args.only is None:
-        args.only = config.get("only", "spelling")
+        args.only = config.get("only", "all")
     if args.backup is None:
         args.backup = config.get("backup", True)
     if args.color is None:
@@ -474,6 +474,38 @@ def _apply_config(args: argparse.Namespace) -> None:
         args.max_distance = int(config.get("max_distance", 3))
     if args.no_advice is None:
         args.no_advice = not config.get("advice", True)
+
+
+#: Flags that only make sense for a real build, dropped for the diagnosis pass.
+_DROP_WITH_ARGUMENT = {"-o", "-MF", "-MT", "-MQ", "-isystem", "-include", "-imacros"}
+_DROP_FLAGS = {"-c", "-MD", "-MMD", "-MP", "-M", "-MM", "-save-temps"}
+
+
+def _diagnosis_command(command_line: Sequence[str]) -> List[str]:
+    """Derive a syntax-only command that reports *every* diagnostic.
+
+    A real build stops at the first error, so the diagnosis pass must not
+    produce output: ``-o``/``-c`` are dropped and ``-fsyntax-only`` added.
+    """
+    if not command_line or not _compiler_family(command_line[0]):
+        # Not a compiler we recognise (e.g. `-- python -c ...`): leave it be.
+        return list(command_line)
+
+    result: List[str] = []
+    skip = False
+    for token in command_line:
+        if skip:
+            skip = False
+            continue
+        if token in _DROP_WITH_ARGUMENT:
+            skip = True
+            continue
+        if token in _DROP_FLAGS:
+            continue
+        result.append(token)
+    if "-fsyntax-only" not in result:
+        result.append("-fsyntax-only")
+    return result
 
 
 def _report_empty(parser_name: str, returncode: int, output: str, args, rounds: int = 1) -> int:
@@ -526,13 +558,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     try:
         command_line = _build_command(args)
+        diag_command = _diagnosis_command(command_line)
         applied_total = 0
         rounds = 0
 
         # Fix, rebuild, fix again: one typo often uncovers the next one.
         while True:
             rounds += 1
-            returncode, output = _run(command_line)
+            returncode, output = _run(diag_command)
             diagnostics, parser_name = parse_auto(output)
 
             if args.verbose:
@@ -577,9 +610,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
             if not diagnostics:
                 code = _report_empty(parser_name, returncode, output, args, rounds)
-                if args.dry_run:
-                    return EXIT_OK
-                return EXIT_APPLIED if applied_total and code == EXIT_OK else code
+                if code != EXIT_OK:
+                    return code
+                # Clean (or nothing left to fix): fall through to the real
+                # build so that 'fixcc -o app clean.c' still produces a binary.
+                break
 
             questions = _select(diagnostics, args.only)
             if not questions:
@@ -632,7 +667,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
         if args.dry_run:
             return EXIT_OK
-        return EXIT_APPLIED if applied_total else EXIT_OK
+
+        # The diagnosis pass is syntax-only. Now run the real command, so that
+        # 'fixcc -o app a.c' actually leaves a binary behind.
+        build_rc, build_output = _run(command_line)
+        if build_rc == 0:
+            sys.stdout.write("fixcc: build ok\n")
+            return EXIT_APPLIED if applied_total else EXIT_OK
+        sys.stdout.write(f"fixcc: build failed (exit {build_rc})\n")
+        if args.verbose:
+            sys.stdout.write(build_output)
+            if build_output and not build_output.endswith("\n"):
+                sys.stdout.write("\n")
+        return EXIT_UNPARSED
 
     except (FixCcError, ConfigError) as exc:
         sys.stderr.write(f"fixcc: {exc}\n")
