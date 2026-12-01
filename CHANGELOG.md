@@ -27,6 +27,12 @@ First public release. fixcc is a compiler wrapper that turns the compiler's
   recovered from the `^~~~` caret marker, and MSVC `error C2065: ...` headers.
   The right flag is injected automatically for `gcc`/`clang`, including
   versioned names.
+- **Default diagnosis** — without any flag, common first-compile failures are
+  classified and either fixed or given a concrete direction: missing
+  `#include` (inserted at the top of the file, not at the caret), missing
+  `-lm`/`-pthread`, missing `return`, missing header, format mismatch,
+  uninitialised use, type mismatch. Linker errors are read from `ld` output,
+  which never appears in the JSON stream. `--no-advice` disables it.
 - **Inferred suggestions** — when a diagnostic carries no fixit (MSVC always,
   GCC/Clang when their spellchecker gives up), fixcc scans the source for a
   declared name one edit away and offers it. Candidates must be declarations,

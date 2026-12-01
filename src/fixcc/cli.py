@@ -12,7 +12,7 @@ import sys
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from . import __version__
-from .advice import advise
+from .advice import advise, from_linker_output
 from .config import ConfigError, load_config
 from .infer import enrich
 from .linker import source_files, suggest_from_linker
@@ -90,7 +90,11 @@ def _build_command(args: argparse.Namespace) -> List[str]:
         if extra:
             # The user is driving the compiler: forward every unknown flag and
             # drop -fsyntax-only, which would conflict with -o / -c.
-            command = [compiler, *extra, *args.files]
+            # Libraries are moved behind the sources, because the linker only
+            # resolves symbols that appear before them.
+            plain = [flag for flag in extra if not flag.startswith(("-l", "-L"))]
+            libs = [flag for flag in extra if flag.startswith(("-l", "-L"))]
+            command = [compiler, *plain, *args.files, *libs]
         else:
             command = [compiler, "-fsyntax-only", *args.files]
 
@@ -517,11 +521,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             # A failed link may point at a misspelled definition, which no
             # compiler diagnostic can see.
             if returncode != 0:
-                linked = suggest_from_linker(output, _source_candidates(args))
+                candidates = _source_candidates(args)
+                linked = suggest_from_linker(output, candidates)
                 if linked:
                     if not diagnostics:
                         parser_name = "linker"
                     diagnostics = list(diagnostics) + linked
+                elif not diagnostics and not args.no_advice:
+                    # A link error the typo pass cannot fix (e.g. sqrt without
+                    # -lm) still deserves a concrete direction.
+                    extra = from_linker_output(output, candidates)
+                    if extra:
+                        diagnostics = advise(
+                            extra, _load_existing(candidates)
+                        )
+                        parser_name = "linker"
 
             # Compilers stay silent or give up: look for a declared name one
             # edit away from the one that was used.
@@ -645,6 +659,8 @@ def _report_unfixable(diagnostics, args, parser_name: str) -> None:
     )
     for diagnostic in diagnostics[:5]:
         sys.stdout.write(f"  {diagnostic.location()}: {diagnostic.message}\n")
+        if diagnostic.hint:
+            sys.stdout.write(f"    hint  {diagnostic.hint}\n")
     if len(diagnostics) > 5:
         sys.stdout.write(f"  ... and {len(diagnostics) - 5} more\n")
 

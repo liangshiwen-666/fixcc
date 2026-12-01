@@ -25,6 +25,7 @@ return value is not, so those cases only get a direction.
 
 from __future__ import annotations
 
+import os
 import re
 from typing import Dict, List, Optional, Sequence
 
@@ -177,6 +178,29 @@ def classify(diagnostic: Diagnostic) -> Optional[Advice]:
         )
 
     return None
+
+
+def from_linker_output(output: str, paths: Sequence[str]) -> List[Diagnostic]:
+    """Turn ``undefined reference`` lines into diagnostics so they can be advised.
+
+    Linker errors come from ``ld``, not from the compiler proper, so they never
+    appear in the JSON stream.  Without this they would be invisible.
+    """
+    sources = [path for path in dict.fromkeys(paths) if os.path.isfile(path)]
+    if not sources:
+        return []
+    found: List[Diagnostic] = []
+    for match in _UNDEFINED_RE.finditer(output):
+        found.append(
+            Diagnostic(
+                kind="error",
+                message=match.group(0),
+                file=sources[0],
+                line=1,
+                byte_column=1,
+            )
+        )
+    return found
 
 
 def _already_included(source: SourceFile, header: str) -> bool:

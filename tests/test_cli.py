@@ -121,6 +121,19 @@ class PassThroughTest(unittest.TestCase):
             ["gcc", "-fdiagnostics-format=json", "-I", "inc", "a.c"],
         )
 
+    def test_library_flags_move_after_the_sources(self):
+        """The linker only resolves symbols that appear before -l flags."""
+        self.assertEqual(
+            self._build(["-lm", "a.c"]),
+            ["gcc", "-fdiagnostics-format=json", "a.c", "-lm"],
+        )
+
+    def test_library_flag_with_output_flag(self):
+        self.assertEqual(
+            self._build(["-o", "app", "a.c", "-lm"]),
+            ["gcc", "-fdiagnostics-format=json", "-o", "app", "a.c", "-lm"],
+        )
+
     def test_gcc_gets_json_diagnostics(self):
         self.assertEqual(
             self._build(["a.c"], compiler="gcc"),

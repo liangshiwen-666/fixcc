@@ -113,7 +113,8 @@ fixcc doctor                          # check this machine is set up
 
 fixcc is a **compiler wrapper**: any flag it does not recognise (`-O2`, `-c`,
 `-o`, `-I`, `-D`, `-lm`, ...) is forwarded to the compiler untouched. When you
-pass such a flag, `-fsyntax-only` is dropped so the real build happens.
+pass such a flag, `-fsyntax-only` is dropped so the real build happens. Library
+flags (`-l`, `-L`) are moved behind the sources, where the linker can use them.
 
 After applying fixes, fixcc **re-runs the compiler automatically** — a wrapper
 that leaves you without a binary is not much of a wrapper. It then loops: one
@@ -248,7 +249,7 @@ either fixes them or says exactly what to do:
 | Category | What you get |
 |---|---|
 | `missing-include` | inserts `#include <stdio.h>` **at the top of the file** (GCC puts it at the caret, inside the body) |
-| `link-library` | tells you to add `-lm` / `-pthread` |
+| `link-library` | tells you to add `-lm` / `-pthread` (also detected in `ld` output, which never reaches the JSON stream) |
 | `missing-return` | points at the function that can fall off the end |
 | `missing-header` | check the spelling and the `-I` path |
 | `format-mismatch` | which conversion specifier is wrong |
