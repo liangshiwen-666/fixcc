@@ -11,6 +11,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 from . import __version__
 from .config import ConfigError, load_config
+from .infer import enrich
 from .linker import source_files, suggest_from_linker
 from .model import Diagnostic, FixCcError, FixIt, SourceFile
 from .parsers import parse_auto
@@ -231,6 +232,20 @@ def build_parser() -> argparse.ArgumentParser:
         help="add -fdiagnostics-format=json for GCC (default)",
     )
     parser.add_argument(
+        "--max-distance",
+        type=int,
+        default=None,
+        metavar="N",
+        help="inference edit distance (default: 1; GCC/Clang already cover 1-2)",
+    )
+    parser.add_argument(
+        "--no-infer",
+        dest="no_infer",
+        action="store_true",
+        default=None,
+        help="do not infer suggestions the compiler did not provide",
+    )
+    parser.add_argument(
         "--max-rounds",
         type=int,
         default=3,
@@ -298,6 +313,10 @@ def _apply_config(args: argparse.Namespace) -> None:
         args.inject = config.get("inject", True)
     if args.no_recheck is None:
         args.no_recheck = not config.get("recheck", True)
+    if args.no_infer is None:
+        args.no_infer = not config.get("infer", True)
+    if args.max_distance is None:
+        args.max_distance = int(config.get("max_distance", 1))
 
 
 def _report_empty(parser_name: str, returncode: int, output: str, args, rounds: int = 1) -> int:
@@ -370,6 +389,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     if not diagnostics:
                         parser_name = "linker"
                     diagnostics = list(diagnostics) + linked
+
+            # Compilers stay silent or give up: look for a declared name one
+            # edit away from the one that was used.
+            if diagnostics and not args.no_infer:
+                diagnostics = enrich(
+                    diagnostics, _source_candidates(args), args.max_distance
+                )
 
             if not diagnostics:
                 code = _report_empty(parser_name, returncode, output, args, rounds)

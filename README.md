@@ -104,6 +104,8 @@ fixcc --only=all main.c               # also non-spelling fixits (`;`, `)`, ...)
 fixcc --json main.c                   # machine-readable report, for agents/CI
 fixcc --no-recheck main.c             # do not re-run the compiler afterwards
 fixcc --max-rounds 5 main.c           # fix/rebuild up to 5 times (default 3)
+fixcc --max-distance 3 main.c         # infer names up to 3 edits away
+fixcc --no-infer main.c               # trust the compiler only
 ```
 
 fixcc is a **compiler wrapper**: any flag it does not recognise (`-O2`, `-c`,
@@ -150,6 +152,8 @@ compiler = "gcc"
 diff = false
 inject = true
 recheck = true
+infer = true
+max_distance = 1
 ```
 
 ```bash
@@ -200,6 +204,7 @@ Three independent layers, each usable on its own:
 | any GCC | plain stderr | span recovered from the `^~~~` caret marker |
 | Clang | `-fdiagnostics-parseable-fixits` | exact byte ranges |
 | Clang | plain stderr | span recovered from the `^~~~` caret marker |
+| MSVC | `error C2065: ...` | position only; the suggestion is inferred from source |
 | anything else | plain stderr | best effort, may find no fixits |
 
 `fixcc` injects `-fdiagnostics-format=json` for GCC and
@@ -211,6 +216,24 @@ Three independent layers, each usable on its own:
 > covered by fixtures recorded from real Clang output (`tests/fixtures/clang_*`).
 > It has not been exercised against a live Clang in CI yet — if you hit a
 > difference, please open an issue with `fixcc -v` output.
+
+### Inferred suggestions
+
+GCC and Clang only offer `did you mean` when their own spellchecker finds a
+candidate within a short edit distance, and MSVC never suggests anything. When a
+diagnostic has no fixit, fixcc looks at the **source** and finds a declared name
+one edit away:
+
+```
+b.c:3:1: error: ‘nxxx’ undeclared (first use in this function)
+  fix   'nxxx' -> 'name'          ← inferred, GCC offered nothing
+```
+
+The candidate must be a declaration (a type, then a name, then `(`, `=`, `;`,
+`[` or `,`), so `return foo(1);` is never mistaken for a declaration of `foo`.
+Declarations in the same file win. The default distance is 1; raise it with
+`--max-distance N` (or `max_distance` in the config) when the compiler stays
+silent — GCC and Clang already cover 1–2 themselves. Disable with `--no-infer`.
 
 ---
 
@@ -241,6 +264,8 @@ See [docs/ROADMAP.md](docs/ROADMAP.md). Short version:
 - [x] Config file (`fixcc.toml` / `[tool.fixcc]`)
 - [x] Grouped summary + linker typo inference
 - [x] Clang support (`-fdiagnostics-parseable-fixits`, fixture-tested)
+- [x] MSVC support (`error C2065` + source inference)
+- [x] Inferred suggestions when the compiler offers none (`--max-distance`)
 - [x] Fix/rebuild loop (`--max-rounds`)
 - [ ] `--jobs` / parallel fixcc runs
 - [ ] LSP code-action adapter (reuse the same fixit data)

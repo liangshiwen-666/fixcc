@@ -14,6 +14,8 @@ Example ``fixcc.toml``::
     diff = false
     inject = true
     recheck = true
+    infer = true
+    max_distance = 1
 """
 
 from __future__ import annotations
@@ -38,6 +40,8 @@ KNOWN_KEYS = (
     "diff",
     "inject",
     "recheck",
+    "infer",
+    "max_distance",
 )
 
 _COLORS = {"auto": None, "always": True, "never": False, "true": True, "false": False}
@@ -101,7 +105,10 @@ def _normalise(table: Dict[str, Any]) -> Dict[str, Any]:
             elif isinstance(value, str) and value.lower() in _COLORS:
                 result[key] = _COLORS[value.lower()]
             continue
-        if key in ("backup", "diff", "inject", "recheck"):
+        if key == "max_distance":
+            result[key] = int(value)
+            continue
+        if key in ("backup", "diff", "inject", "recheck", "infer"):
             result[key] = bool(value)
             continue
         result[key] = str(value)
