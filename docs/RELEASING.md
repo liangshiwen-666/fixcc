@@ -1,0 +1,42 @@
+# Releasing fixcc
+
+Releases are published to PyPI through **Trusted Publishing**, so no API token
+is stored anywhere.
+
+## One-time setup
+
+1. On <https://pypi.org/manage/account/publisher/> create a *pending* publisher:
+   - PyPI project name: `fixcc`
+   - Owner: your GitHub user/org
+   - Repository: `your-name/fixcc`
+   - Workflow filename: `publish.yml`
+   - Environment: `pypi`
+2. Create a `pypi` environment in the repository settings
+   (<https://github.com/your-name/fixcc/settings/environments>) and require
+   a review before deployment.
+
+## Cutting a release
+
+```bash
+# 1. bump the version in pyproject.toml and src/fixcc/__init__.py
+# 2. move the Unreleased notes in CHANGELOG.md under the new version
+# 3. run the checks
+python -m unittest discover -s tests
+python -m pyflakes src tests
+
+# 4. tag and push
+git commit -am "release: v0.1.0"
+git tag v0.1.0
+git push origin main --tags
+```
+
+5. Publish the GitHub release for the new tag — `publish.yml` builds the sdist
+   and wheel and uploads them to PyPI.
+6. Verify: <https://pypi.org/project/fixcc/0.1.0/> and
+   `pip install fixcc==0.1.0 && fixcc --version`.
+
+## If publishing fails
+
+The workflow uploads `dist/` as an artifact. Download it and inspect with
+`twine check dist/*` before retrying; a version number can never be reused, so
+bump the patch version and tag again.

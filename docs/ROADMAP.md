@@ -56,9 +56,11 @@ file compiles. ✅ verified.
 - [x] GitHub Actions matrix: Linux / macOS / Windows, Python 3.9–3.13.
 - [x] `CONTRIBUTING.md`, issue templates, `good first issue` labels.
 - [x] `pre-commit` hook definition (`.pre-commit-hooks.yaml`).
-- [ ] Publish to PyPI (Trusted Publishing).
+- [x] `CHANGELOG.md` (Keep a Changelog) and `docs/RELEASING.md`.
+- [x] Trusted Publishing workflow (`.github/workflows/publish.yml`).
+- [ ] Publish v0.1.0 to PyPI (needs the one-time publisher setup).
 - [ ] Demo GIF in the README.
-- [ ] Versioning policy + changelog.
+- [ ] `good first issue` labels on the first real reports.
 
 ## Phase 4 — 开源 (week 7)
 
@@ -68,8 +70,8 @@ file compiles. ✅ verified.
 
 ## Phase 5 — 生态 (weeks 8–9, optional)
 
-- [ ] **Clang support** — parse `-fdiagnostics-parseable-fixits`, then the JSON
-      variants; the `Diagnostic`/`FixIt` model already fits.
+- [x] **Clang support** — `-fdiagnostics-parseable-fixits`, fixture-tested
+      against recorded Clang output; a live Clang run in CI is still open.
 - [ ] **LSP adapter** — expose the same fixits as code actions so the data has a
       second consumer (this is the cheap 1/3 of the original "L3" idea).
 - [ ] **Agent mode** — `--json` report → model decides *whether* and *what* →

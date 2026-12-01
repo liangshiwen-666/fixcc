@@ -1,0 +1,59 @@
+# Changelog
+
+All notable changes to fixcc are documented here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+Nothing yet.
+
+## [0.1.0] - 2026-12-01
+
+First public release. fixcc is a compiler wrapper that turns the compiler's
+`did you mean 'x'?` into an interactive **yes / no / edit** decision.
+
+### Added
+
+- **Interactive prompt** — `y` applies, `n` skips, `e` lets you type the value
+  you actually meant, `a` accepts the rest, `q` stops, `?` explains.
+  Every suggestion is shown with a caret marker and a before/after preview.
+- **Compiler wrapper semantics** — unrecognised flags are forwarded untouched,
+  so `fixcc -O2 -c a.c`, `fixcc -o app a.c`, `fixcc -I inc -lm a.c` and
+  `fixcc -- gcc -fopenmp -c a.c` all work. `-fsyntax-only` is dropped when you
+  pass your own flags.
+- **Three diagnostic sources** — GCC 14+ `-fdiagnostics-format=json`,
+  GCC 6+ / Clang `-fdiagnostics-parseable-fixits`, and plain stderr with the
+  span recovered from the `^~~~` caret marker. The right flag is injected
+  automatically for `gcc`/`clang`, including versioned names.
+- **Linker typo inference** — a misspelled *definition* (`int mian()` instead of
+  `int main()`) is a valid identifier no compiler can diagnose. fixcc reads
+  `undefined reference to 'main'` and offers to rename the nearest definition
+  one Damerau-Levenshtein step away.
+- **Fix → rebuild loop** — fixcc re-runs the compiler after each round and keeps
+  going while there is something to fix (`--max-rounds`, default 3), so one
+  invocation can take a file all the way to a working binary.
+- **Configuration file** — `fixcc.toml` or `[tool.fixcc]` in `pyproject.toml`,
+  found at or above the working directory. Command line flags always win.
+  `--config PATH` and `--no-config`.
+- **Machine-readable report** — `--json` emits diagnostics and fixits for CI or
+  an agent to consume.
+- **Preview and batch modes** — `--dry-run`, `--diff`, `--yes`, `--no`,
+  `--only=spelling|all`, `--no-recheck`, `--color/--no-color`.
+- **Safety** — byte-exact splicing preserves line endings and encoding,
+  `.fixcc.bak` backups by default, overlapping edits rejected, custom input
+  validated, and no blocking when stdin is not a terminal.
+- **Grouped summary** — per-file counts plus how many suggestions were skipped.
+- **WSL support** — `scripts/install-wsl.sh` creates a `~/.local/bin/fixcc`
+  launcher; no network or global install required.
+
+### Notes
+
+- Clang support is implemented against the documented `fix-it:` format and
+  covered by fixtures recorded from real Clang output; it has not been
+  exercised against a live Clang in CI.
+- 115 tests, `pyflakes` clean, CI on Linux / macOS / Windows with
+  Python 3.9–3.13.
+
+[Unreleased]: https://github.com/your-name/fixcc/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/your-name/fixcc/releases/tag/v0.1.0

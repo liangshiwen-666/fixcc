@@ -275,6 +275,10 @@ repos:
 
 ---
 
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md). Release process: [docs/RELEASING.md](docs/RELEASING.md).
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
