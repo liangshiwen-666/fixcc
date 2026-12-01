@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from helpers import bootstrap
+from helpers import bootstrap, read_fixture
 
 bootstrap()
 
@@ -129,6 +129,44 @@ class ParseAutoTest(unittest.TestCase):
         diagnostics, name = parse_auto(GCC_TEXT)
         self.assertEqual(name, "gcc-text")
         self.assertEqual(len(diagnostics), 1)
+
+
+class ClangTest(unittest.TestCase):
+    """Clang shares the ``fix-it:`` format; only the message wording differs."""
+
+    def test_parseable_fixits(self):
+        text = read_fixture("clang_fixits.txt")
+        diagnostics = parse_gcc_fixits(text)
+        self.assertEqual(len(diagnostics), 1)
+        fixit = diagnostics[0].fixits[-1]
+        self.assertEqual(fixit.text, "name")
+        self.assertEqual((fixit.span.line, fixit.span.byte_column), (3, 1))
+        self.assertEqual(fixit.span.byte_length, 3)
+
+    def test_plain_text_caret_marker(self):
+        text = read_fixture("clang_plain.txt")
+        diagnostics = parse_gcc_text(text)
+        self.assertEqual(len(diagnostics), 1)
+        fixit = diagnostics[0].fixits[0]
+        self.assertEqual(fixit.text, "name")
+        self.assertEqual((fixit.span.byte_column, fixit.span.byte_length), (1, 3))
+
+    def test_member_access_fixit(self):
+        text = read_fixture("clang_member.txt")
+        fixit = parse_gcc_fixits(text)[0].fixits[-1]
+        self.assertEqual(fixit.text, "x")
+        self.assertEqual((fixit.span.line, fixit.span.byte_column), (5, 15))
+        self.assertEqual(fixit.span.byte_length, 2)
+
+    def test_auto_detects_the_fixits_parser(self):
+        _, name = parse_auto(read_fixture("clang_fixits.txt"))
+        self.assertEqual(name, "gcc-fixits")
+
+    def test_span_targets_the_right_bytes(self):
+        source = SourceFile("a.c", b"// 1\n// 2\name += 1;\n")
+        fixit = parse_gcc_fixits(read_fixture("clang_fixits.txt"))[0].fixits[-1]
+        start, end = fixit.span.resolve(source)
+        self.assertEqual(source.data[start:end], b"ame")
 
 
 class EndToEndSpanTest(unittest.TestCase):

@@ -22,8 +22,24 @@ EXIT_APPLIED = 1
 EXIT_UNPARSED = 2
 EXIT_ERROR = 3
 
-#: Compiler names whose ``-fdiagnostics-format=json`` we know how to inject.
-_JSON_CAPABLE = ("gcc", "g++", "cc", "c++")
+#: Compiler families fixcc knows how to talk to.
+#:
+#: ``gcc`` understands ``-fdiagnostics-format=json`` (GCC 14+), which carries
+#: exact byte ranges.  ``clang`` has no JSON format but does understand
+#: ``-fdiagnostics-parseable-fixits``, whose ``fix-it:`` lines carry the same
+#: ``{line:col-line:col}`` ranges.
+GCC = "gcc"
+CLANG = "clang"
+
+
+def _compiler_family(compiler: str) -> str:
+    """Classify a compiler executable as ``gcc``, ``clang`` or ``""``."""
+    base = os.path.basename(compiler).lower()
+    if base in ("gcc", "g++", "cc", "c++") or base.startswith(("gcc-", "g++-")):
+        return GCC
+    if base in ("clang", "clang++") or base.startswith(("clang-", "clang++-")):
+        return CLANG
+    return ""
 
 
 def _decode(raw: bytes) -> str:
@@ -75,11 +91,15 @@ def _build_command(args: argparse.Namespace) -> List[str]:
             command = [compiler, "-fsyntax-only", *args.files]
 
     if getattr(args, "inject", True) and not getattr(args, "no_inject", False):
-        base = os.path.basename(command[0]).lower()
-        if base.startswith(_JSON_CAPABLE) and not any(
-            flag.startswith("-fdiagnostics-format") for flag in command
-        ):
-            command.insert(1, "-fdiagnostics-format=json")
+        family = _compiler_family(command[0])
+        already = any(flag.startswith("-fdiagnostics") for flag in command)
+        if family and not already:
+            flag = (
+                "-fdiagnostics-format=json"
+                if family == GCC
+                else "-fdiagnostics-parseable-fixits"
+            )
+            command.insert(1, flag)
     return command
 
 

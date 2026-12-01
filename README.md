@@ -198,10 +198,19 @@ Three independent layers, each usable on its own:
 | GCC 14+ | `-fdiagnostics-format=json` | exact byte ranges, best |
 | GCC 6+ | `-fdiagnostics-parseable-fixits` | exact byte ranges |
 | any GCC | plain stderr | span recovered from the `^~~~` caret marker |
-| Clang | *not yet* | planned: `--error-format=json` / parseable fixits |
+| Clang | `-fdiagnostics-parseable-fixits` | exact byte ranges |
+| Clang | plain stderr | span recovered from the `^~~~` caret marker |
+| anything else | plain stderr | best effort, may find no fixits |
 
-`fixcc` injects `-fdiagnostics-format=json` automatically for GCC when you do not
-pass your own `-fdiagnostics-format` (disable with `--no-inject`).
+`fixcc` injects `-fdiagnostics-format=json` for GCC and
+`-fdiagnostics-parseable-fixits` for Clang, unless you pass your own
+`-fdiagnostics` flag (disable with `--no-inject`). Versioned binaries such as
+`gcc-15` and `clang++-18` are recognised too.
+
+> Clang support is implemented against the documented `fix-it:` format and
+> covered by fixtures recorded from real Clang output (`tests/fixtures/clang_*`).
+> It has not been exercised against a live Clang in CI yet — if you hit a
+> difference, please open an issue with `fixcc -v` output.
 
 ---
 
@@ -231,7 +240,8 @@ See [docs/ROADMAP.md](docs/ROADMAP.md). Short version:
 - [x] `--dry-run`, `--diff`, `--yes`, `--no`, `--only`, `--json`
 - [x] Config file (`fixcc.toml` / `[tool.fixcc]`)
 - [x] Grouped summary + linker typo inference
-- [ ] Clang support
+- [x] Clang support (`-fdiagnostics-parseable-fixits`, fixture-tested)
+- [x] Fix/rebuild loop (`--max-rounds`)
 - [ ] `--jobs` / parallel fixcc runs
 - [ ] LSP code-action adapter (reuse the same fixit data)
 - [ ] Agent mode: feed the JSON report to a model, show a diff, ask once

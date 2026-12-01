@@ -63,13 +63,15 @@ class SplitCommandTest(unittest.TestCase):
 class PassThroughTest(unittest.TestCase):
     """fixcc is a compiler wrapper: unknown flags go to the compiler."""
 
-    def _build(self, argv):
+    def _build(self, argv, compiler=None):
         parser = build_parser()
         args, extra = parser.parse_known_args(argv)
         args.command = []
         args.extra = extra
         args.inject = True
         args.no_inject = False
+        if compiler is not None:
+            args.compiler = compiler
         return build_command(args)
 
     def test_default_syntax_checks_only(self):
@@ -95,6 +97,43 @@ class PassThroughTest(unittest.TestCase):
             self._build(["-I", "inc", "a.c"]),
             ["gcc", "-fdiagnostics-format=json", "-I", "inc", "a.c"],
         )
+
+    def test_gcc_gets_json_diagnostics(self):
+        self.assertEqual(
+            self._build(["a.c"], compiler="gcc"),
+            ["gcc", "-fdiagnostics-format=json", "-fsyntax-only", "a.c"],
+        )
+
+    def test_versioned_gcc_is_recognised(self):
+        self.assertEqual(
+            self._build(["a.c"], compiler="gcc-15"),
+            ["gcc-15", "-fdiagnostics-format=json", "-fsyntax-only", "a.c"],
+        )
+
+    def test_clang_gets_parseable_fixits(self):
+        """Clang has no JSON format; fix-it lines carry the same ranges."""
+        self.assertEqual(
+            self._build(["a.c"], compiler="clang"),
+            ["clang", "-fdiagnostics-parseable-fixits", "-fsyntax-only", "a.c"],
+        )
+
+    def test_versioned_clang_is_recognised(self):
+        self.assertEqual(
+            self._build(["a.c"], compiler="clang++-18"),
+            ["clang++-18", "-fdiagnostics-parseable-fixits", "-fsyntax-only", "a.c"],
+        )
+
+    def test_unknown_compiler_gets_no_diagnostic_flag(self):
+        self.assertEqual(
+            self._build(["a.c"], compiler="tcc"),
+            ["tcc", "-fsyntax-only", "a.c"],
+        )
+
+    def test_explicit_diagnostic_flag_is_respected(self):
+        """A user-supplied -fdiagnostics flag is forwarded, never duplicated."""
+        command = self._build(["-fdiagnostics-format=json", "a.c"], compiler="clang")
+        self.assertEqual(command.count("-fdiagnostics-format=json"), 1)
+        self.assertEqual(command[0], "clang")
 
     def test_explicit_command_wins(self):
         parser = build_parser()

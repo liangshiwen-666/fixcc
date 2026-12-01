@@ -25,4 +25,10 @@ def fixture(name: str) -> str:
     return os.path.join(FIXTURES, name)
 
 
+def read_fixture(name: str) -> str:
+    """Contents of a file under ``tests/fixtures``."""
+    with open(fixture(name), "r", encoding="utf-8") as handle:
+        return handle.read()
+
+
 bootstrap()

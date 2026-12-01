@@ -1,0 +1,5 @@
+struct.c:5:14: error: no member named 'xx' in 'struct point'; did you mean 'x'?
+   5 |     total = p.xx + p.y;
+     |               ^~
+     |               x
+fix-it:"struct.c":{5:15-5:17}:"x"
