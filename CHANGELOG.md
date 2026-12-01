@@ -22,10 +22,16 @@ First public release. fixcc is a compiler wrapper that turns the compiler's
   so `fixcc -O2 -c a.c`, `fixcc -o app a.c`, `fixcc -I inc -lm a.c` and
   `fixcc -- gcc -fopenmp -c a.c` all work. `-fsyntax-only` is dropped when you
   pass your own flags.
-- **Three diagnostic sources** — GCC 14+ `-fdiagnostics-format=json`,
-  GCC 6+ / Clang `-fdiagnostics-parseable-fixits`, and plain stderr with the
-  span recovered from the `^~~~` caret marker. The right flag is injected
-  automatically for `gcc`/`clang`, including versioned names.
+- **Four diagnostic sources** — GCC 14+ `-fdiagnostics-format=json`,
+  GCC 6+ / Clang `-fdiagnostics-parseable-fixits`, plain stderr with the span
+  recovered from the `^~~~` caret marker, and MSVC `error C2065: ...` headers.
+  The right flag is injected automatically for `gcc`/`clang`, including
+  versioned names.
+- **Inferred suggestions** — when a diagnostic carries no fixit (MSVC always,
+  GCC/Clang when their spellchecker gives up), fixcc scans the source for a
+  declared name one edit away and offers it. Candidates must be declarations,
+  never uses; same-file matches win; distance is configurable with
+  `--max-distance` / `max_distance`, and `--no-infer` disables it.
 - **Linker typo inference** — a misspelled *definition* (`int mian()` instead of
   `int main()`) is a valid identifier no compiler can diagnose. fixcc reads
   `undefined reference to 'main'` and offers to rename the nearest definition
@@ -52,8 +58,9 @@ First public release. fixcc is a compiler wrapper that turns the compiler's
 - Clang support is implemented against the documented `fix-it:` format and
   covered by fixtures recorded from real Clang output; it has not been
   exercised against a live Clang in CI.
-- 115 tests, `pyflakes` clean, CI on Linux / macOS / Windows with
-  Python 3.9–3.13.
+- 142 tests, `pyflakes` clean, CI on Linux / macOS / Windows with
+  Python 3.9–3.13. Verified live on Windows (MinGW GCC 15.2) and in WSL
+  (Ubuntu, GCC 15.2); Clang and MSVC paths are covered by recorded fixtures.
 
 [Unreleased]: https://github.com/your-name/fixcc/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/your-name/fixcc/releases/tag/v0.1.0
