@@ -11,7 +11,14 @@ import subprocess
 import sys
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from . import __author__, __homepage__, __license__, __version__
+from . import (
+    __author__,
+    __email__,
+    __homepage__,
+    __license__,
+    __org__,
+    __version__,
+)
 from .advice import advise, from_linker_output
 from .config import ConfigError, load_config, load_config_checked
 from .infer import enrich
@@ -246,6 +253,9 @@ def _build_command(args: argparse.Namespace) -> List[str]:
             plain = [flag for flag in extra if not flag.startswith(("-l", "-L"))]
             libs = [flag for flag in extra if flag.startswith(("-l", "-L"))]
             command = [*driver, *plain, *args.files, *libs]
+        elif family == ZIG:
+            # zig 0.17's -fsyntax-only fails to rename its temp object.
+            command = [*driver, "-o", os.devnull, *args.files]
         else:
             syntax = "/Zs" if family == MSVC else "-fsyntax-only"
             command = [*driver, syntax, *args.files]
@@ -537,6 +547,8 @@ def _version_lines(args: argparse.Namespace) -> List[str]:
     lines.append(f"  config     {config or 'none (using defaults)'}")
     lines.append(f"  homepage   {__homepage__}")
     lines.append(f"  author     {__author__}")
+    lines.append(f"  org        {__org__}")
+    lines.append(f"  email      {__email__}")
     lines.append(f"  license    {__license__}")
     return lines
 
@@ -679,6 +691,13 @@ def _diagnosis_command(command_line: Sequence[str]) -> List[str]:
         return list(command_line)
     if family == MSVC:
         return _msvc_diagnosis_command(command_line)
+    if family == ZIG:
+        # Drop -fsyntax-only (broken in zig 0.17) and compile to nothing.
+        result = [t for t in command_line if t != "-fsyntax-only"]
+        if "-o" in result:
+            index = result.index("-o")
+            del result[index : index + 2]
+        return [*result[:2], "-o", os.devnull, *result[2:]]
 
     result: List[str] = []
     skip = False

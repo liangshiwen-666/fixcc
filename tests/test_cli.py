@@ -238,6 +238,12 @@ class VersionTest(unittest.TestCase):
         self.assertIn("license", out)
         self.assertIn("compilers", out)
 
+    def test_version_block_mentions_maintainer_fields(self):
+        code, out, _ = run(["--version"])
+        self.assertEqual(code, EXIT_OK)
+        for field in ("author", "org", "email", "license", "homepage"):
+            self.assertIn(field, out)
+
     def test_doctor_reports_the_setup(self):
         code, out, _ = run(["doctor"])
         self.assertEqual(code, EXIT_OK)
