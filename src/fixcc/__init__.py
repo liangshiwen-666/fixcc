@@ -13,10 +13,9 @@ from __future__ import annotations
 __version__ = "0.1.0"
 
 #: --- Maintainer information shown by ``fixcc --version`` -------------------
-#: Fill these in with your real details before publishing.
-__author__ = "Your Name"
-__org__ = "Your Organization / University"
-__email__ = "you@example.com"
+__author__ = "梁世文"
+__org__ = "国防科技大学"
+__email__ = "liangshiwen@nudt.edu.cn"
 __homepage__ = "https://github.com/your-name/fixcc"
 __license__ = "MIT"
 

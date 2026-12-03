@@ -27,8 +27,8 @@ First public release. fixcc is a compiler wrapper that turns the compiler's
   recovered from the `^~~~` caret marker, and MSVC `error C2065: ...` headers.
   The right flag is injected automatically for `gcc`/`clang`, including
   versioned names.
-- **`--version` maintainer fields** — author, organization, email and licence
-  are printed (edit `src/fixcc/__init__.py`).
+- **`--version` maintainer fields** — author (梁世文), organization (国防科技大学)
+  and email (liangshiwen@nudt.edu.cn) are printed.
 - **`--jobs N`** — `--list-fixits` scans several files at once with a thread
   pool (read-only; applying stays serial and interactive).
 - **Zig** — `zig cc` is recognised as a driver (`--compiler zig`, or

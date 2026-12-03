@@ -187,9 +187,9 @@ fixcc 0.1.0
   compilers  gcc gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0
   config     none (using defaults)
   homepage   https://github.com/your-name/fixcc
-  author     Your Name
-  org        Your Organization / University
-  email      you@example.com
+  author     梁世文
+  org        国防科技大学
+  email      liangshiwen@nudt.edu.cn
   license    MIT
 ```
 
