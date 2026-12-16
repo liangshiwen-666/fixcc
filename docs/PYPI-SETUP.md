@@ -48,8 +48,8 @@ Open <https://github.com/liangshiwen-666/fixcc/settings/environments/new>:
 # make sure pyproject.toml and src/fixcc/__init__.py agree on the version
 python -m unittest discover -s tests
 
-git commit -am "release: v0.1.0"
-git tag v0.1.0
+git commit -am "release: vX.Y.Z"
+git tag vX.Y.Z
 git push origin master --tags
 ```
 
@@ -59,11 +59,11 @@ workflow builds the sdist + wheel and uploads them to PyPI.
 
 ## Step 4 — verify (1 min)
 
-- <https://pypi.org/project/fixcc/0.1.0/> should show the files.
+- <https://pypi.org/project/fixcc/X.Y.Z/> should show the files.
 - In a clean environment:
 
   ```bash
-  pip install fixcc==0.1.0
+  pip install fixcc==X.Y.Z
   fixcc --version
   fixcc --list-fixits main.c
   ```

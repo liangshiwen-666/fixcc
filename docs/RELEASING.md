@@ -28,15 +28,15 @@ python -m unittest discover -s tests
 python -m pyflakes src tests
 
 # 4. tag and push
-git commit -am "release: v0.1.0"
-git tag v0.1.0
+git commit -am "release: vX.Y.Z"
+git tag vX.Y.Z
 git push origin master --tags
 ```
 
 5. Publish the GitHub release for the new tag — `publish.yml` builds the sdist
    and wheel and uploads them to PyPI.
-6. Verify: <https://pypi.org/project/fixcc/0.1.0/> and
-   `pip install fixcc==0.1.0 && fixcc --version`.
+6. Verify: <https://pypi.org/project/fixcc/X.Y.Z/> and
+   `pip install fixcc==X.Y.Z && fixcc --version`.
 
 ## If publishing fails
 
