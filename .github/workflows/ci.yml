@@ -35,7 +35,19 @@ jobs:
         run: python -m pyflakes src tests
 
       - name: Test
-        run: python -m unittest discover -s tests -v
+        shell: bash
+        run: |
+          set +e
+          python -m unittest discover -s tests -v > test.log 2>&1
+          status=$?
+          tail -n 60 test.log
+          if [ "$status" -ne 0 ]; then
+            # Surface failing test names as annotations: logs need a login,
+            # annotations are readable from the public API.
+            grep -E "^(FAIL|ERROR):" test.log | head -20 \
+              | sed 's/^/::error title=Test failure::/' || true
+          fi
+          exit $status
 
       - name: Smoke test (GCC only)
         if: runner.os == 'Linux'
