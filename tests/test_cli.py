@@ -302,6 +302,16 @@ class SplitCommandTest(unittest.TestCase):
 class PassThroughTest(unittest.TestCase):
     """fixcc is a compiler wrapper: unknown flags go to the compiler."""
 
+    def setUp(self):
+        from fixcc.compiler import clear_cache
+
+        clear_cache()
+
+    def tearDown(self):
+        from fixcc.compiler import clear_cache
+
+        clear_cache()
+
     def _build(self, argv, compiler=None):
         parser = build_parser()
         args, extra = parser.parse_known_args(argv)
@@ -508,7 +518,15 @@ class JsonReportTest(unittest.TestCase):
         self.assertEqual(code, EXIT_OK)
         payload = json.loads(out)
         self.assertIn(payload["parser"], ("gcc-json", "gcc-fixits", "gcc-text"))
-        fixit = payload["diagnostics"][0]["fixits"][0]
+        # Clang may attach the fix-it to a separate "note: did you mean ..."
+        # diagnostic, so look across all of them.
+        fixits = [
+            fixit
+            for diagnostic in payload["diagnostics"]
+            for fixit in diagnostic["fixits"]
+        ]
+        self.assertTrue(fixits, out)
+        fixit = fixits[0]
         self.assertEqual(fixit["text"], "finish2")
         self.assertEqual(fixit["byte_column"], 13)
 

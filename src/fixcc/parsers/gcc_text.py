@@ -41,8 +41,10 @@ _FIXIT_RE = re.compile(
     r'^fix-it:"(?P<file>.*)":\{(?P<l1>\d+):(?P<c1>\d+)-(?P<l2>\d+):(?P<c2>\d+)\}:"(?P<text>.*)"$'
 )
 
-#: ``did you mean 'finish2'?``
-_DID_YOU_MEAN_RE = re.compile(r"did you mean '(?P<text>[^']*)'", re.IGNORECASE)
+#: ``did you mean 'finish2'?`` — locale-dependent quotes (curly in UTF-8 locales)
+_DID_YOU_MEAN_RE = re.compile(
+    r"did you mean ['‘](?P<text>[^'’]*)['’]", re.IGNORECASE
+)
 
 
 def _byte_column(content: str, char_index: int) -> int:

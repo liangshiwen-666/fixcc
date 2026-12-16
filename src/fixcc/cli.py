@@ -20,6 +20,14 @@ from . import (
     __version__,
 )
 from .advice import advise, from_linker_output
+from .compiler import (
+    DIAGNOSTIC_FLAGS,
+    DIAGNOSTIC_MODES,
+    MSVC,
+    ZIG,
+    compiler_family as _compiler_family,
+    diagnostic_dialect as _diagnostic_family,
+)
 from .config import ConfigError, load_config, load_config_checked
 from .infer import enrich
 from .linker import source_files, suggest_from_linker
@@ -33,60 +41,6 @@ EXIT_OK = 0
 EXIT_APPLIED = 1
 EXIT_UNPARSED = 2
 EXIT_ERROR = 3
-
-#: Compiler families fixcc knows how to talk to.
-#:
-#: ``gcc`` understands ``-fdiagnostics-format=json`` (GCC 14+), which carries
-#: exact byte ranges.  ``clang`` has no JSON format but does understand
-#: ``-fdiagnostics-parseable-fixits``, whose ``fix-it:`` lines carry the same
-#: ``{line:col-line:col}`` ranges.
-GCC = "gcc"
-CLANG = "clang"
-MSVC = "msvc"
-ZIG = "zig"
-
-
-def _compiler_family(compiler: str) -> str:
-    """Classify a compiler executable as ``gcc``, ``clang`` or ``""``."""
-    base = os.path.basename(compiler).lower()
-    # ``gcc.exe`` on Windows, ``zig.exe`` when a Windows zig is called from WSL.
-    if base.endswith(".exe"):
-        base = base[: -len(".exe")]
-    if base in ("gcc", "g++", "cc", "c++") or base.startswith(("gcc-", "g++-")):
-        return GCC
-    if base in ("clang", "clang++") or base.startswith(("clang-", "clang++-")):
-        return CLANG
-    if base in ("cl", "cl.exe"):
-        return MSVC
-    if base == "zig":
-        return ZIG
-    return ""
-
-
-def _diagnostic_family(compiler: str) -> str:
-    """Return the diagnostic dialect, accounting for Apple's gcc aliases.
-
-    On macOS, ``gcc`` and ``g++`` commonly point to Apple Clang. They accept
-    Clang's parseable fixit format, while JSON diagnostics vary by Apple Clang
-    release. Detect the implementation rather than trusting the executable
-    name; if probing fails, retain the normal GCC behavior.
-    """
-    family = _compiler_family(compiler)
-    if family != GCC:
-        return family
-    path = shutil.which(compiler)
-    if not path:
-        return family
-    try:
-        result = subprocess.run(
-            [path, "--version"], stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT, timeout=5,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return family
-    version = _decode(result.stdout).lower()
-    return CLANG if "apple clang" in version else family
-
 
 def _decode(raw: bytes) -> str:
     """Decode compiler output, tolerating a non-UTF-8 console codepage."""
@@ -286,16 +240,11 @@ def _build_command(args: argparse.Namespace) -> List[str]:
             command = [*driver, syntax, *args.files]
 
     if getattr(args, "inject", True) and not getattr(args, "no_inject", False):
-        family = _diagnostic_family(command[0])
-        driver_length = 2 if family == ZIG and command[1:2] == ["cc"] else 1
+        dialect = _diagnostic_family(command[0])
+        driver_length = 2 if dialect == ZIG and command[1:2] == ["cc"] else 1
         already = any(flag.startswith("-fdiagnostics") for flag in command)
-        if family in (GCC, CLANG, ZIG) and not already:
-            # Only GCC has a JSON format; clang and zig cc take fix-it lines.
-            flag = (
-                "-fdiagnostics-format=json"
-                if family == GCC
-                else "-fdiagnostics-parseable-fixits"
-            )
+        flag = DIAGNOSTIC_FLAGS.get(dialect)
+        if flag and not already:
             # Insert after the driver, so 'zig cc' stays intact.
             command.insert(driver_length, flag)
     return command
@@ -450,7 +399,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--inject", dest="inject", action="store_true", default=None,
-        help="add -fdiagnostics-format=json for GCC (default)",
+        help="add the compiler's diagnostics flag automatically (default)",
     )
     parser.add_argument(
         "--no-advice",
@@ -522,25 +471,20 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 #: Compilers fixcc looks for, in report order.
-_REPORTED_COMPILERS = (
-    ("gcc", GCC, "json"),
-    ("clang", CLANG, "parseable-fixits"),
-    ("cl", "msvc", "inferred"),
-    ("zig", "zig", "parseable-fixits"),
-)
+_REPORTED_COMPILERS = ("gcc", "clang", "cl", "zig")
 
 
 def _compiler_versions() -> List[str]:
     """``name version`` for every compiler found on PATH."""
     report = []
-    for name, _family, mode in _REPORTED_COMPILERS:
+    for name in _REPORTED_COMPILERS:
         path = shutil.which(name)
         if not path:
             continue
-        _family = _compiler_family(name)
-        version = "(msvc)" if _family == MSVC else ""
+        family = _compiler_family(name)
+        version = "(msvc)" if family == MSVC else ""
         try:
-            if _family == MSVC:
+            if family == MSVC:
                 first = []
             else:
                 completed = subprocess.run(
@@ -594,12 +538,13 @@ def _doctor(config: Dict[str, Any], args: argparse.Namespace) -> int:
     row("python", platform.python_version(), True, platform.python_implementation())
     row("platform", platform.platform())
 
-    for name, _family, mode in _REPORTED_COMPILERS:
+    for name in _REPORTED_COMPILERS:
         path = shutil.which(name)
         if not path:
             row(name, "not found", False, "optional")
             continue
         family = _compiler_family(name)
+        mode = DIAGNOSTIC_MODES.get(_diagnostic_family(name), "unknown")
         if family == MSVC:
             # cl has no --version; it prints usage and exits non-zero.
             row(name, "(msvc)", True, mode)

@@ -90,6 +90,17 @@ class GccTextTest(unittest.TestCase):
         text = "a.c:1:1: error: expected ';'\n    1 | int x\n      | ^\n"
         self.assertEqual(parse_gcc_text(text)[0].fixits, [])
 
+    def test_curly_quotes_in_utf8_locale(self):
+        """GCC prints ‘finish2’ in UTF-8 locales."""
+        text = (
+            "a.c:14:13: error: ‘finish’ undeclared; did you mean ‘finish2’?\n"
+            "   14 |     int r = finish(x);\n"
+            "      |             ^~~~~~\n"
+        )
+        fixit = parse_gcc_text(text)[0].fixits[0]
+        self.assertEqual(fixit.text, "finish2")
+        self.assertEqual((fixit.span.byte_column, fixit.span.byte_length), (13, 6))
+
     def test_returns_none_when_nothing_matches(self):
         self.assertIsNone(parse_gcc_text("all good\n"))
 
@@ -161,6 +172,26 @@ class ClangTest(unittest.TestCase):
     def test_auto_detects_the_fixits_parser(self):
         _, name = parse_auto(read_fixture("clang_fixits.txt"))
         self.assertEqual(name, "gcc-fixits")
+
+    def test_fixit_attached_to_a_note(self):
+        """Clang reports 'note: did you mean ...' with the fix-it line."""
+        text = (
+            "a.c:2:13: error: call to undeclared function 'finish'; ISO C99 "
+            "and later do not support implicit function declarations "
+            "[-Wimplicit-function-declaration]\n"
+            "    2 | int main(void){int r = finish(3);return r;}\n"
+            "      |             ^\n"
+            "a.c:2:13: note: did you mean 'finish2'?\n"
+            "    2 | int main(void){int r = finish(3);return r;}\n"
+            "      |             ^~~~~~\n"
+            "      |             finish2\n"
+            'fix-it:"a.c":{2:13-2:19}:"finish2"\n'
+        )
+        diagnostics = parse_gcc_fixits(text)
+        fixits = [f for d in diagnostics for f in d.fixits]
+        self.assertEqual(len(fixits), 1)
+        self.assertEqual(fixits[0].text, "finish2")
+        self.assertEqual((fixits[0].span.byte_column, fixits[0].span.byte_length), (13, 6))
 
     def test_span_targets_the_right_bytes(self):
         source = SourceFile("a.c", b"// 1\n// 2\name += 1;\n")

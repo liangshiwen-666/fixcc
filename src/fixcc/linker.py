@@ -98,6 +98,12 @@ def suggest_from_linker(output: str, paths: Sequence[str]) -> List[Diagnostic]:
     if not targets:
         return []
 
+    # MinGW's startup object references WinMain when no main() is found, so
+    # ``int mian()`` reports "undefined reference to WinMain" on Windows.
+    # Treat that as "main is missing" so the same suggestion works there.
+    if any(name in ("WinMain", "wWinMain") for name in targets) and "main" not in targets:
+        targets = list(targets) + ["main"]
+
     diagnostics: List[Diagnostic] = []
     seen = set()
 

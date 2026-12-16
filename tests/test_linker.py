@@ -82,6 +82,16 @@ class SuggestFromLinkerTest(unittest.TestCase):
         self.assertEqual(fixit.origin, "linker")
         self.assertEqual((fixit.span.line, fixit.span.byte_column), (2, 5))
 
+    def test_mingw_reports_winmain_when_main_is_missing(self):
+        """MinGW's startup references WinMain, so `int mian()` still maps to main."""
+        text = (
+            "crtexewin.c:(.text+0x119): undefined reference to `WinMain'\n"
+            "collect2.exe: error: ld returned 1 exit status\n"
+        )
+        diagnostics = suggest_from_linker(text, [fixture("mian.c")])
+        self.assertEqual(len(diagnostics), 1)
+        self.assertEqual(diagnostics[0].fixits[0].text, "main")
+
     def test_fixit_rewrites_the_right_bytes(self):
         path = fixture("mian.c")
         source = SourceFile.load(path)

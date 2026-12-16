@@ -46,9 +46,11 @@ class RpcError(Exception):
 def _uri_to_path(uri: str) -> str:
     if uri.startswith("file://"):
         from urllib.parse import unquote, urlparse
+        from urllib.request import url2pathname
 
         parsed = urlparse(uri)
-        return unquote(parsed.path)
+        # url2pathname handles the Windows form file:///C:/dir/a.c -> C:\dir\a.c
+        return url2pathname(unquote(parsed.path))
     return uri
 
 
@@ -78,8 +80,16 @@ def _range_for(source: SourceFile, span: Span) -> Dict[str, Any]:
 def _compiler_command(path: str) -> List[str]:
     import shutil
 
+    from .compiler import DIAGNOSTIC_FLAGS, diagnostic_dialect
+
     compiler = shutil.which("gcc") or shutil.which("clang") or "cc"
-    return [compiler, "-fdiagnostics-format=json", "-fsyntax-only", path]
+    dialect = diagnostic_dialect(compiler)
+    flag = DIAGNOSTIC_FLAGS.get(dialect)
+    command = [compiler]
+    if flag:
+        command.append(flag)
+    command.extend(["-fsyntax-only", path])
+    return command
 
 
 def analyse(path: str) -> List[Diagnostic]:

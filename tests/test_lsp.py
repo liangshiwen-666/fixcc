@@ -13,7 +13,7 @@ from helpers import bootstrap
 
 bootstrap()
 
-from fixcc.lsp import LanguageServer, _utf16_col  # noqa: E402
+from fixcc.lsp import LanguageServer, _path_to_uri, _uri_to_path, _utf16_col  # noqa: E402
 
 HAVE_GCC = shutil.which("gcc") is not None
 ASCII_TEMP = tempfile.gettempdir().isascii()
@@ -80,6 +80,19 @@ class Utf16Test(unittest.TestCase):
         self.assertEqual(_utf16_col(text, 5), 2)
 
 
+class UriTest(unittest.TestCase):
+    def test_file_uri_roundtrip(self):
+        """file:///C:/dir/a.c must come back as a usable path on every OS."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "a b.c")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("int main(void) { return 0; }\n")
+            self.assertEqual(
+                os.path.normpath(_uri_to_path(_path_to_uri(path))),
+                os.path.normpath(path),
+            )
+
+
 @unittest.skipUnless(HAVE_GCC and ASCII_TEMP, "needs gcc and an ASCII temp path")
 class CodeActionTest(unittest.TestCase):
     def setUp(self):
@@ -93,8 +106,7 @@ class CodeActionTest(unittest.TestCase):
         self.folder.cleanup()
 
     def test_diagnostics_are_reported(self):
-        from urllib.parse import quote
-        uri = "file://" + quote(self.path)
+        uri = _path_to_uri(self.path)
         replies = session([
             {"jsonrpc": "2.0", "id": 1, "method": "initialize"},
             {"jsonrpc": "2.0", "id": 2, "method": "textDocument/diagnostic",
@@ -106,8 +118,7 @@ class CodeActionTest(unittest.TestCase):
 
     @unittest.skipUnless(HAVE_GCC, "gcc not available")
     def test_code_action_produces_a_text_edit(self):
-        from urllib.parse import quote
-        uri = "file://" + quote(self.path)
+        uri = _path_to_uri(self.path)
         replies = session([
             {"jsonrpc": "2.0", "id": 1, "method": "initialize"},
             {"jsonrpc": "2.0", "id": 2, "method": "textDocument/diagnostic",
