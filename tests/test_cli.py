@@ -125,6 +125,7 @@ class ApplyPlanTest(unittest.TestCase):
         self.assertIn("invalid JSON", err)
 
 
+@unittest.skipUnless(HAVE_GCC and ASCII_TEMP, "needs gcc and an ASCII temp path")
 class ResponseFileTest(unittest.TestCase):
     """``@args.txt`` support (CMake and friends pass flags this way)."""
 
@@ -224,6 +225,7 @@ class ParallelListingTest(unittest.TestCase):
         self.assertEqual(analyse.call_count, 0)
 
 
+@unittest.skipUnless(HAVE_GCC and ASCII_TEMP, "needs gcc and an ASCII temp path")
 class ListFixitsTest(unittest.TestCase):
     @unittest.skipUnless(HAVE_GCC, "needs a C compiler")
     def test_lists_fixits_without_changing_anything(self):
@@ -500,7 +502,7 @@ class PassThroughTest(unittest.TestCase):
 
 
 class JsonReportTest(unittest.TestCase):
-    @unittest.skipUnless(HAVE_GCC, "needs a C compiler")
+    @unittest.skipUnless(HAVE_GCC and ASCII_TEMP, "needs gcc and an ASCII fixture path")
     def test_json_mode_reports_parsed_fixits(self):
         code, out, _ = run(["--json", fixture("undeclared.c")])
         self.assertEqual(code, EXIT_OK)
@@ -515,7 +517,7 @@ class JsonReportTest(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertIn("no input files", err)
 
-    @unittest.skipUnless(HAVE_GCC, "needs a C compiler")
+    @unittest.skipUnless(HAVE_GCC and ASCII_TEMP, "needs gcc and an ASCII temp path")
     def test_clean_file_reports_nothing_to_fix(self):
         """A file that compiles must not look like a parse failure."""
         with tempfile.TemporaryDirectory() as folder:
@@ -593,7 +595,7 @@ class JsonReportTest(unittest.TestCase):
         self.assertIn("build ok", out)
         self.assertIn("no diagnostics left", out)
 
-    @unittest.skipUnless(HAVE_GCC, "gcc not available")
+    @unittest.skipUnless(HAVE_GCC and ASCII_TEMP, "needs gcc and an ASCII temp path")
     def test_unfixable_diagnostic_hints_at_only_all(self):
         """A diagnostic with no candidate must say what to try next."""
         with tempfile.TemporaryDirectory() as folder:
@@ -608,8 +610,8 @@ class JsonReportTest(unittest.TestCase):
         self.assertIn("--max-distance", out)
 
 
+@unittest.skipUnless(HAVE_GCC and ASCII_TEMP, "needs gcc and an ASCII temp path")
 class DryRunTest(unittest.TestCase):
-    @unittest.skipUnless(HAVE_GCC, "needs a C compiler")
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         self.path = os.path.join(self.folder.name, "a.c")
