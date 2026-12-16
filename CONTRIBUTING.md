@@ -7,7 +7,7 @@ one layer.
 ## Getting set up
 
 ```bash
-git clone https://github.com/your-name/fixcc.git
+git clone https://github.com/liangshiwen-666/fixcc.git
 cd fixcc
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"

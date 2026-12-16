@@ -16,7 +16,7 @@ __version__ = "0.1.0"
 __author__ = "梁世文"
 __org__ = "国防科技大学"
 __email__ = "liangshiwen@nudt.edu.cn"
-__homepage__ = "https://github.com/your-name/fixcc"
+__homepage__ = "https://github.com/liangshiwen-666/fixcc"
 __license__ = "MIT"
 
 from .model import (  # noqa: E402

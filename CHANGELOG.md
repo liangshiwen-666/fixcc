@@ -113,5 +113,5 @@ First public release. fixcc is a compiler wrapper that turns the compiler's
   Python 3.9–3.13. Verified live on Windows (MinGW GCC 15.2) and in WSL
   (Ubuntu, GCC 15.2); Clang and MSVC paths are covered by recorded fixtures.
 
-[Unreleased]: https://github.com/your-name/fixcc/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/your-name/fixcc/releases/tag/v0.1.0
+[Unreleased]: https://github.com/liangshiwen-666/fixcc/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/liangshiwen-666/fixcc/releases/tag/v0.1.0

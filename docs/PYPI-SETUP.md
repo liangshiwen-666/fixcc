@@ -10,11 +10,11 @@ every tagged release publishes itself.
 
    ```bash
    cd GCC-update
-   git remote add origin git@github.com:<your-user>/fixcc.git
+   git remote add origin git@github.com:liangshiwen-666/fixcc.git
    git push -u origin main
    ```
 
-2. **Replace the placeholder** `your-name/fixcc` in these files with your real
+2. **Replace the placeholder** `liangshiwen-666/fixcc` in these files with your real
    repository:
 
    - `README.md` (badge + links)
@@ -22,7 +22,7 @@ every tagged release publishes itself.
    - `CHANGELOG.md` (the compare links at the bottom)
 
    ```bash
-   grep -rl "your-name/fixcc" . | xargs sed -i 's|your-name/fixcc|<your-user>/fixcc|g'
+   grep -rl "liangshiwen-666/fixcc" . | xargs sed -i 's|liangshiwen-666/fixcc|liangshiwen-666/fixcc|g'
    ```
 
 3. **Create a PyPI account** at <https://pypi.org/account/register/> and
@@ -35,7 +35,7 @@ Go to <https://pypi.org/manage/account/publisher/> and add:
 | Field | Value |
 |---|---|
 | PyPI project name | `fixcc` |
-| Owner | `<your-user>` |
+| Owner | `liangshiwen-666` |
 | Repository name | `fixcc` |
 | Workflow filename | `publish.yml` |
 | Environment name | `pypi` |
@@ -44,7 +44,7 @@ Leave it *pending* — it becomes active on the first successful publish.
 
 ## Step 2 — GitHub environment (1 min)
 
-Open <https://github.com/<your-user>/fixcc/settings/environments/new>:
+Open <https://github.com/liangshiwen-666/fixcc/settings/environments/new>:
 
 - Name: `pypi`
 - Optionally tick **Required reviewers** and add yourself (recommended: a
@@ -62,7 +62,7 @@ git push origin main --tags
 ```
 
 Then create a GitHub release for the tag
-(<https://github.com/<your-user>/fixcc/releases/new>). The `publish.yml`
+(<https://github.com/liangshiwen-666/fixcc/releases/new>). The `publish.yml`
 workflow builds the sdist + wheel and uploads them to PyPI.
 
 ## Step 4 — verify (1 min)

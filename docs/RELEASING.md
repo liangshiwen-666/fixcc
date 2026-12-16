@@ -11,11 +11,11 @@ is stored anywhere.
 1. On <https://pypi.org/manage/account/publisher/> create a *pending* publisher:
    - PyPI project name: `fixcc`
    - Owner: your GitHub user/org
-   - Repository: `your-name/fixcc`
+   - Repository: `liangshiwen-666/fixcc`
    - Workflow filename: `publish.yml`
    - Environment: `pypi`
 2. Create a `pypi` environment in the repository settings
-   (<https://github.com/your-name/fixcc/settings/environments>) and require
+   (<https://github.com/liangshiwen-666/fixcc/settings/environments>) and require
    a review before deployment.
 
 ## Cutting a release

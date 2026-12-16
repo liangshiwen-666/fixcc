@@ -1,6 +1,6 @@
 # fixcc
 
-[![CI](https://github.com/your-name/fixcc/actions/workflows/ci.yml/badge.svg)](https://github.com/your-name/fixcc/actions/workflows/ci.yml)
+[![CI](https://github.com/liangshiwen-666/fixcc/actions/workflows/ci.yml/badge.svg)](https://github.com/liangshiwen-666/fixcc/actions/workflows/ci.yml)
 
 **Turn the compiler's `did you mean 'finish2'?` into a decision.**
 
@@ -60,7 +60,7 @@ pip install fixcc
 Or straight from a clone (no dependencies, Python 3.9+):
 
 ```bash
-git clone https://github.com/your-name/fixcc.git
+git clone https://github.com/liangshiwen-666/fixcc.git
 cd fixcc
 pip install -e .
 ```
@@ -186,7 +186,7 @@ fixcc 0.1.0
   platform   Linux-6.6.114.1-microsoft-standard-WSL2-x86_64-with-glibc2.43
   compilers  gcc gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0
   config     none (using defaults)
-  homepage   https://github.com/your-name/fixcc
+  homepage   https://github.com/liangshiwen-666/fixcc
   author     梁世文
   org        国防科技大学
   email      liangshiwen@nudt.edu.cn
@@ -506,7 +506,7 @@ module, not a change to the prompter or the rewriter. See
 
 ```yaml
 repos:
-  - repo: https://github.com/your-name/fixcc
+  - repo: https://github.com/liangshiwen-666/fixcc
     rev: v0.1.0
     hooks:
       - id: fixcc

@@ -29,8 +29,8 @@ fixcc = "fixcc.cli:main"
 fixcc-lsp = "fixcc.lsp:main"
 
 [project.urls]
-Homepage = "https://github.com/your-name/fixcc"
-Issues = "https://github.com/your-name/fixcc/issues"
+Homepage = "https://github.com/liangshiwen-666/fixcc"
+Issues = "https://github.com/liangshiwen-666/fixcc/issues"
 Maintainer = "liangshiwen@nudt.edu.cn"
 
 [tool.setuptools.packages.find]
