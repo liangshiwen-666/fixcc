@@ -63,6 +63,31 @@ def _compiler_family(compiler: str) -> str:
     return ""
 
 
+def _diagnostic_family(compiler: str) -> str:
+    """Return the diagnostic dialect, accounting for Apple's gcc aliases.
+
+    On macOS, ``gcc`` and ``g++`` commonly point to Apple Clang. They accept
+    Clang's parseable fixit format, while JSON diagnostics vary by Apple Clang
+    release. Detect the implementation rather than trusting the executable
+    name; if probing fails, retain the normal GCC behavior.
+    """
+    family = _compiler_family(compiler)
+    if family != GCC:
+        return family
+    path = shutil.which(compiler)
+    if not path:
+        return family
+    try:
+        result = subprocess.run(
+            [path, "--version"], stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return family
+    version = _decode(result.stdout).lower()
+    return CLANG if "apple clang" in version else family
+
+
 def _decode(raw: bytes) -> str:
     """Decode compiler output, tolerating a non-UTF-8 console codepage."""
     for encoding in ("utf-8", "gbk", "cp936", "latin-1"):
@@ -261,7 +286,8 @@ def _build_command(args: argparse.Namespace) -> List[str]:
             command = [*driver, syntax, *args.files]
 
     if getattr(args, "inject", True) and not getattr(args, "no_inject", False):
-        family = _compiler_family(command[0])
+        family = _diagnostic_family(command[0])
+        driver_length = 2 if family == ZIG and command[1:2] == ["cc"] else 1
         already = any(flag.startswith("-fdiagnostics") for flag in command)
         if family in (GCC, CLANG, ZIG) and not already:
             # Only GCC has a JSON format; clang and zig cc take fix-it lines.
@@ -271,7 +297,7 @@ def _build_command(args: argparse.Namespace) -> List[str]:
                 else "-fdiagnostics-parseable-fixits"
             )
             # Insert after the driver, so 'zig cc' stays intact.
-            command.insert(len(driver), flag)
+            command.insert(driver_length, flag)
     return command
 
 

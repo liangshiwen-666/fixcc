@@ -289,7 +289,13 @@ class PassThroughTest(unittest.TestCase):
         args.no_inject = False
         if compiler is not None:
             args.compiler = compiler
-        return build_command(args)
+        # Compiler selection tests should not depend on which toolchains the
+        # current runner happens to have installed.
+        with mock.patch("fixcc.cli.shutil.which", side_effect=lambda name: name), mock.patch(
+            "fixcc.cli.subprocess.run",
+            return_value=mock.Mock(stdout=b"gcc (GCC) 15.2.0"),
+        ):
+            return build_command(args)
 
     def test_default_syntax_checks_only(self):
         self.assertEqual(
@@ -322,13 +328,15 @@ class PassThroughTest(unittest.TestCase):
         )
 
     def test_cpp_files_use_gxx(self):
-        command = self._build(["a.cpp"])
+        with mock.patch("fixcc.cli.shutil.which", side_effect=lambda name: name):
+            command = self._build(["a.cpp"])
         self.assertEqual(command[0], "g++")
         self.assertEqual(command[1], "-fdiagnostics-format=json")
 
     def test_cpp_extension_variants(self):
-        for name in ("a.cc", "a.cxx", "a.c++", "a.hpp"):
-            self.assertEqual(self._build([name])[0], "g++", name)
+        with mock.patch("fixcc.cli.shutil.which", side_effect=lambda name: name):
+            for name in ("a.cc", "a.cxx", "a.c++", "a.hpp"):
+                self.assertEqual(self._build([name])[0], "g++", name)
 
     def test_explicit_compiler_wins_over_the_extension(self):
         self.assertEqual(
@@ -336,7 +344,8 @@ class PassThroughTest(unittest.TestCase):
         )
 
     def test_x_cxx_forces_cpp_for_a_c_file(self):
-        self.assertEqual(self._build(["-x", "c++", "a.c"])[0], "g++")
+        with mock.patch("fixcc.cli.shutil.which", side_effect=lambda name: name):
+            self.assertEqual(self._build(["-x", "c++", "a.c"])[0], "g++")
 
     def test_exe_suffix_is_recognised(self):
         """``gcc.exe``/``zig.exe`` (Windows, or a Windows zig called from WSL)."""
@@ -346,8 +355,9 @@ class PassThroughTest(unittest.TestCase):
 
     def test_objc_and_objcpp_extensions(self):
         # .m is plain Objective-C (C family), .mm is Objective-C++.
-        self.assertEqual(self._build(["a.m"])[0], "gcc")
-        self.assertEqual(self._build(["a.mm"])[0], "g++")
+        with mock.patch("fixcc.cli.shutil.which", side_effect=lambda name: name):
+            self.assertEqual(self._build(["a.m"])[0], "gcc")
+            self.assertEqual(self._build(["a.mm"])[0], "g++")
 
     def test_msvc_uses_zs(self):
         command = self._build(["--compiler", "cl", "a.c"])
@@ -394,6 +404,22 @@ class PassThroughTest(unittest.TestCase):
             self._build(["a.c"], compiler="clang++-18"),
             ["clang++-18", "-fdiagnostics-parseable-fixits", "-fsyntax-only", "a.c"],
         )
+
+    def test_apple_gcc_alias_uses_clang_diagnostics(self):
+        parser = build_parser()
+        args, extra = parser.parse_known_args(["a.c"])
+        args.command = []
+        args.extra = extra
+        args.compiler = "gcc"
+        args.inject = True
+        args.no_inject = False
+        with mock.patch("fixcc.cli.shutil.which", side_effect=lambda name: name), mock.patch(
+            "fixcc.cli.subprocess.run",
+            return_value=mock.Mock(stdout=b"Apple clang version 17.0.0"),
+        ):
+            command = build_command(args)
+        self.assertIn("-fdiagnostics-parseable-fixits", command)
+        self.assertNotIn("-fdiagnostics-format=json", command)
 
     def test_unknown_compiler_gets_no_diagnostic_flag(self):
         self.assertEqual(
