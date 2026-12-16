@@ -5,6 +5,12 @@ from __future__ import annotations
 import os
 import tempfile
 import unittest
+from unittest import mock
+
+try:
+    import tomllib as tomli
+except ModuleNotFoundError:  # Python 3.9/3.10
+    import tomli
 
 from helpers import bootstrap
 
@@ -110,6 +116,13 @@ class ValidationTest(unittest.TestCase):
             values, _warnings, _path = load_config_checked(path=path)
         self.assertNotIn("max_distace", values)
         self.assertNotIn("max_distance", values)
+
+    def test_tomli_fallback_parses_toml(self):
+        """Python 3.9/3.10 use tomli through the tomllib-compatible interface."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = write(folder, "fixcc.toml", '[fixcc]\nonly = "all"\n')
+            with mock.patch("fixcc.config.tomllib", tomli):
+                self.assertEqual(load_config(path=path), {"only": "all"})
 
 
 class FindConfigTest(unittest.TestCase):

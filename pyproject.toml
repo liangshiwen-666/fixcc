@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -19,7 +19,7 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Topic :: Software Development :: Compilers",
 ]
-dependencies = []
+dependencies = ["tomli>=2; python_version < '3.11'"]
 
 [project.optional-dependencies]
 dev = ["pytest>=7"]
@@ -31,7 +31,7 @@ fixcc-lsp = "fixcc.lsp:main"
 [project.urls]
 Homepage = "https://github.com/liangshiwen-666/fixcc"
 Issues = "https://github.com/liangshiwen-666/fixcc/issues"
-Maintainer = "liangshiwen@nudt.edu.cn"
+Maintainer = "https://github.com/liangshiwen-666"
 
 [tool.setuptools.packages.find]
 where = ["src"]

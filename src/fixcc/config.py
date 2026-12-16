@@ -26,8 +26,11 @@ from typing import Any, Dict, List, Optional, Tuple
 
 try:  # Python 3.11+
     import tomllib
-except ModuleNotFoundError:  # pragma: no cover - Python 3.9 / 3.10
-    tomllib = None  # type: ignore[assignment]
+except ModuleNotFoundError:  # Python 3.9 / 3.10
+    try:
+        import tomli as tomllib  # type: ignore[import-not-found,no-redef]
+    except ModuleNotFoundError:  # pragma: no cover - broken/manual install
+        tomllib = None  # type: ignore[assignment]
 
 #: Files looked for, in order, inside each directory.
 CONFIG_FILENAMES = ("fixcc.toml", "pyproject.toml")
@@ -70,8 +73,8 @@ def find_config(start: Optional[str] = None) -> Optional[str]:
 def _read_table(path: str) -> Dict[str, Any]:
     if tomllib is None:
         raise ConfigError(
-            f"reading {path} needs Python 3.11+ (tomllib); "
-            "pass --no-config to ignore configuration files"
+            f"reading {path} needs tomllib (Python 3.11+) or tomli "
+            "(Python 3.9–3.10); pass --no-config to ignore configuration files"
         )
     try:
         with open(path, "rb") as handle:
