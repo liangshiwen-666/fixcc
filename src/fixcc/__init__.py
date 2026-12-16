@@ -10,7 +10,7 @@ independent modules so each can be tested (and reused) on its own.
 
 from __future__ import annotations
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 #: --- Maintainer information shown by ``fixcc --version`` -------------------
 __author__ = "梁世文"

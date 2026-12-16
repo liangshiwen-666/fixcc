@@ -8,6 +8,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 Nothing yet.
 
+## [0.2.0] - 2026-12-16
+
+### Added
+
+- **Real MSVC support** — `cl.exe` diagnostics now work end to end:
+  `/diagnostics:column` is injected, column-less classic output is still
+  accepted, and C4013 (implicit function declaration) is promoted to an error
+  on the diagnosis pass so misspelled calls are reported. Suggestions are
+  inferred from the source for C2065, C4013, C3861, C2039 and C2653 even when
+  the compiler UI is localized. MSVC slash options such as `/Fe:app.exe` and
+  `/Fo:a.obj` are treated as compiler flags, and clean `cl` runs no longer look
+  like unparseable output.
+- **MSVC linker hints** — `LNK2019` (unresolved external symbol) and `LNK1561`
+  (missing entry point) feed the same near-miss linker suggestions as GNU `ld`.
+- **Real MSVC CI job** — a dedicated `windows-latest` job activates the Visual
+  Studio developer environment and runs `tests/test_msvc_cl.py` against the
+  real `cl.exe`, plus a build smoke test.
+- **Compiler dialect detection** — GCC 14+ JSON, GCC < 14 fix-it lines, Apple
+  Clang behind the `gcc` alias, `zig cc` and MSVC each get the right
+  diagnostics flags. Shared detection lives in `fixcc.compiler`.
+
+### Fixed
+
+- Clean compiles with no output (Clang, GCC < 14, MSVC banners) no longer
+  report "could not parse compiler output".
+- Clang fix-it lines that follow a trailing `declared here` note are attached
+  to the error, and C-style escaped (non-ASCII) file names are decoded.
+- LSP `file://` URIs with Windows drive letters convert to usable paths.
+- Ubuntu 22.04's GCC 11 rejects `-fdiagnostics-format=json`; fixcc now falls
+  back to `-fdiagnostics-parseable-fixits`.
+- Text diagnostics in UTF-8 locales (curly quotes) and the missing-semicolon
+  advice for MSVC C2143 are handled.
+
+### Changed
+
+- Compiler selection tests no longer depend on which toolchains a runner
+  happens to have installed; CI surfaces failing test names as annotations.
+
 ## [0.1.0] - 2026-12-01
 
 First public release. fixcc is a compiler wrapper that turns the compiler's
@@ -113,5 +151,6 @@ First public release. fixcc is a compiler wrapper that turns the compiler's
   Python 3.9–3.13. Verified live on Windows (MinGW GCC 15.2) and in WSL
   (Ubuntu, GCC 15.2); Clang and MSVC paths are covered by recorded fixtures.
 
-[Unreleased]: https://github.com/liangshiwen-666/fixcc/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/liangshiwen-666/fixcc/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/liangshiwen-666/fixcc/releases/tag/v0.2.0
 [0.1.0]: https://github.com/liangshiwen-666/fixcc/releases/tag/v0.1.0

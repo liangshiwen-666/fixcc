@@ -426,7 +426,27 @@ class PassThroughTest(unittest.TestCase):
         args.inject = True
         args.no_inject = False
         command = build_command(args)
-        self.assertEqual(command, ["cl", "/Zs", "a.c"])
+        self.assertEqual(command, ["cl", "/diagnostics:column", "/Zs", "a.c"])
+
+    def test_msvc_output_flags_are_not_treated_as_files(self):
+        """argparse sees /Fe:... as a positional; cl sees it as an option."""
+        command = self._build_with_toolchains(["/Fe:app.exe", "a.c"], set(), compiler="cl")
+        self.assertEqual(command, ["cl", "/diagnostics:column", "/Fe:app.exe", "a.c"])
+
+    def test_msvc_keeps_an_existing_file_that_starts_with_a_slash(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "a.c")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("int main(void) { return 0; }\n")
+            command = self._build_with_toolchains([path], set(), compiler="cl")
+        self.assertEqual(command[-1], path)
+
+    def test_msvc_explicit_diagnostics_flag_is_respected(self):
+        command = self._build_with_toolchains(
+            ["/diagnostics:caret", "a.c"], set(), compiler="cl"
+        )
+        self.assertEqual(command.count("/diagnostics:caret"), 1)
+        self.assertNotIn("/diagnostics:column", command)
 
     def test_apple_gcc_alias_uses_clang_diagnostics(self):
         parser = build_parser()
@@ -446,7 +466,9 @@ class PassThroughTest(unittest.TestCase):
 
     def test_msvc_diagnosis_drops_output_flags(self):
         command = _diagnosis_command(["cl", "/c", "/Foa.obj", "a.c"])
-        self.assertEqual(command, ["cl", "/Zs", "a.c"])
+        self.assertEqual(
+            command, ["cl", "/Zs", "/diagnostics:column", "/we4013", "a.c"]
+        )
 
     def test_library_flags_move_after_the_sources(self):
         """The linker only resolves symbols that appear before -l flags."""

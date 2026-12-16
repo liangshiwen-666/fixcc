@@ -85,7 +85,7 @@ class DialectTest(unittest.TestCase):
     def test_msvc_and_zig_have_no_probe(self):
         self.assertEqual(diagnostic_dialect("cl"), MSVC)
         self.assertEqual(diagnostic_dialect("zig"), ZIG)
-        self.assertIsNone(DIAGNOSTIC_FLAGS.get(MSVC))
+        self.assertEqual(DIAGNOSTIC_FLAGS.get(MSVC), "/diagnostics:column")
 
 
 if __name__ == "__main__":

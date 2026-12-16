@@ -20,7 +20,7 @@ from __future__ import annotations
 import re
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from .model import Diagnostic, FixIt, SourceFile, Span
+from .model import Diagnostic, FixCcError, FixIt, SourceFile, Span
 
 #: Keywords that start a statement, not a declaration.
 _STATEMENT_KEYWORDS = (
@@ -60,6 +60,16 @@ _MISSING_PATTERNS = (
     re.compile(r"unknown type name\s+['‘](?P<name>[^'’]+)['’]", re.IGNORECASE),
     re.compile(r"use of undeclared identifier\s+['‘](?P<name>[^'’]+)['’]", re.IGNORECASE),
 )
+
+#: MSVC error codes whose message names the identifier that is missing,
+#: regardless of the UI language.  English C2065 says
+#: ``'ame': undeclared identifier``; the localized message only changes the
+#: wording, not the code or the quoted name.
+_MSVC_NAME_CODES = frozenset({"C2065", "C3861", "C4013", "C2039", "C2653"})
+
+_CODE_RE = re.compile(r"\[(C\d+)\]\s*$")
+
+_QUOTED_NAME_RE = re.compile(r"['‘“](?P<name>[A-Za-z_][A-Za-z0-9_]*)['’”“]")
 
 
 class Declaration:
@@ -125,11 +135,44 @@ def declarations(path: str) -> List[Declaration]:
 
 def missing_name(message: str) -> Optional[str]:
     """Extract the identifier a diagnostic says is missing."""
+    code_match = _CODE_RE.search(message)
+    if code_match and code_match.group(1) in _MSVC_NAME_CODES:
+        quoted = _QUOTED_NAME_RE.search(message)
+        if quoted:
+            return quoted.group("name")
     for pattern in _MISSING_PATTERNS:
         match = pattern.search(message)
         if match:
             return match.group("name")
     return None
+
+
+def _align_to_target(diagnostic: Diagnostic, target: str) -> None:
+    """Point a column-less diagnostic at the identifier it names.
+
+    MSVC's classic format reports only the line; ``/diagnostics:column`` adds
+    the column, but a user-supplied command may still omit it.  If the
+    position does not already hold ``target``, move it to the first whole-word
+    occurrence on the reported line.
+    """
+    try:
+        source = SourceFile.load(diagnostic.file)
+    except OSError:
+        return
+    try:
+        length = identifier_length(source, diagnostic.line, diagnostic.byte_column)
+        start = source.offset(diagnostic.line, diagnostic.byte_column)
+    except FixCcError:
+        return
+    here = source.data[start : start + length].decode("utf-8", errors="replace")
+    if here == target:
+        return
+    line_text = source.line_text(diagnostic.line)
+    match = re.search(
+        r"(?<![A-Za-z0-9_])" + re.escape(target) + r"(?![A-Za-z0-9_])", line_text
+    )
+    if match:
+        diagnostic.byte_column = len(line_text[: match.start()].encode("utf-8")) + 1
 
 
 def score(candidate: str, target: str) -> Tuple[int, int]:
@@ -185,6 +228,7 @@ def enrich(
         target = missing_name(diagnostic.message)
         if not target:
             continue
+        _align_to_target(diagnostic, target)
 
         # A misspelled type is usually a keyword with a stray prefix or suffix
         # (``nmeint`` -> ``int``), which no edit distance would find.

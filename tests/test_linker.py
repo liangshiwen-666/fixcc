@@ -65,6 +65,32 @@ class MissingSymbolsTest(unittest.TestCase):
     def test_no_symbols(self):
         self.assertEqual(missing_symbols("everything is fine\n"), [])
 
+    def test_msvc_lnk2019_english(self):
+        text = (
+            "nodef.obj : error LNK2019: unresolved external symbol finish "
+            "referenced in function main\n"
+            "nodef.exe : fatal error LNK1120: 1 unresolved externals\n"
+        )
+        self.assertEqual(missing_symbols(text), ["finish"])
+
+    def test_msvc_lnk2019_localized(self):
+        text = (
+            "nodef.obj : error LNK2019: 无法解析的外部符号 finish，"
+            "函数 main 中引用了该符号\n"
+        )
+        self.assertEqual(missing_symbols(text), ["finish"])
+
+    def test_msvc_lnk2019_strips_the_x86_underscore(self):
+        text = (
+            "nodef.obj : error LNK2019: unresolved external symbol _finish "
+            "referenced in function _main\n"
+        )
+        self.assertEqual(missing_symbols(text), ["finish"])
+
+    def test_msvc_lnk1561_means_main_is_missing(self):
+        text = "LINK : fatal error LNK1561: entry point must be defined\n"
+        self.assertEqual(missing_symbols(text), ["main"])
+
 
 class SourceFilesTest(unittest.TestCase):
     def test_keeps_only_sources(self):
@@ -88,6 +114,12 @@ class SuggestFromLinkerTest(unittest.TestCase):
             "crtexewin.c:(.text+0x119): undefined reference to `WinMain'\n"
             "collect2.exe: error: ld returned 1 exit status\n"
         )
+        diagnostics = suggest_from_linker(text, [fixture("mian.c")])
+        self.assertEqual(len(diagnostics), 1)
+        self.assertEqual(diagnostics[0].fixits[0].text, "main")
+
+    def test_msvc_missing_entry_point(self):
+        text = "LINK : fatal error LNK1561: 必须定义入口点\n"
         diagnostics = suggest_from_linker(text, [fixture("mian.c")])
         self.assertEqual(len(diagnostics), 1)
         self.assertEqual(diagnostics[0].fixits[0].text, "main")

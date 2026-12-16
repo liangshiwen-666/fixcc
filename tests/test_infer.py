@@ -66,6 +66,18 @@ class DistanceTest(unittest.TestCase):
 
 
 class MissingNameTest(unittest.TestCase):
+    def test_msvc_c4013_uses_the_code_independent_of_wording(self):
+        message = "“finish”未定义；假设外部返回 int [C4013]"
+        self.assertEqual(missing_name(message), "finish")
+
+    def test_msvc_c4013_english(self):
+        message = "'finish' undefined; assuming extern returning int [C4013]"
+        self.assertEqual(missing_name(message), "finish")
+
+    def test_msvc_c2065_chinese(self):
+        message = "“ame”: 未声明的标识符 [C2065]"
+        self.assertEqual(missing_name(message), "ame")
+
     def test_gcc_wording(self):
         self.assertEqual(missing_name("'ame' undeclared"), "ame")
 
@@ -276,6 +288,42 @@ class MsvcParserTest(unittest.TestCase):
             start, end = fixit.span.resolve(source)
             self.assertEqual(source.data[start:end], b"ame")
             self.assertEqual(fixit.text, "name")
+
+    def test_header_without_a_column(self):
+        """MSVC's classic format reports only the line."""
+        text = "a.c(3): error C2065: 'ame': undeclared identifier\n"
+        diagnostic = parse_msvc(text)[0]
+        self.assertEqual((diagnostic.line, diagnostic.byte_column), (3, 1))
+
+    def test_infers_the_identifier_when_the_column_is_missing(self):
+        """The column falls back to the identifier's place on the line."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = write(
+                folder,
+                "a.c",
+                "int name = 0;\nint main(void) {\n    return ame;\n}\n",
+            )
+            diagnostics = parse_msvc("a.c(3): error C2065: 'ame': undeclared identifier\n")
+            diagnostics[0].file = path
+            enrich(diagnostics, [path])
+            fixit = diagnostics[0].fixits[0]
+            self.assertEqual((fixit.span.line, fixit.span.byte_column), (3, 12))
+            self.assertEqual(fixit.text, "name")
+
+    def test_localized_c4013_and_c2065_still_infer(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = write(
+                folder,
+                "a.c",
+                "int finish2(int n){return n;}\n"
+                "int main(void){return finish(1);}\n",
+            )
+            diagnostics = parse_msvc(
+                "a.c(2,23): error C4013: “finish”未定义；假设外部返回 int\n"
+            )
+            diagnostics[0].file = path
+            enrich(diagnostics, [path])
+            self.assertEqual(diagnostics[0].fixits[0].text, "finish2")
 
 
 if __name__ == "__main__":

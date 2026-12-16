@@ -71,7 +71,8 @@ file compiles. ✅ verified.
 ## Phase 5 — 生态 (weeks 8–9, optional)
 
 - [x] **Clang support** — `-fdiagnostics-parseable-fixits`, fixture-tested
-      against recorded Clang output; a live Clang run in CI is still open.
+      against recorded Clang output, and exercised live by the macOS CI jobs
+      (Apple Clang).
 - [x] **More default diagnoses** — the default-diagnosis layer now also covers
       assignment-as-condition, array-out-of-bounds and switch-fallthrough, and
       the inference distance default is 3 with an ambiguity guard: a guess is
@@ -81,7 +82,9 @@ file compiles. ✅ verified.
 - [ ] **Agent mode** — `--json` report → model decides *whether* and *what* →
       print a unified diff → one confirmation. This is the original "agent
       conversation" idea in its real form.
-- [ ] More compilers: MSVC, `zig cc`, `tcc`.
+- [x] **MSVC** — real `cl.exe` CI job: `/diagnostics:column`, C2065/C4013
+      inference and linker hints.
+- [ ] More compilers: `tcc`.
 
 ---
 

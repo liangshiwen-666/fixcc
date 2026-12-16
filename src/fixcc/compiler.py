@@ -9,7 +9,7 @@ dialect                         diagnostics
 ``gcc-legacy`` (GNU GCC < 14)   ``-fdiagnostics-parseable-fixits``
 ``clang`` (Clang / Apple Clang) ``-fdiagnostics-parseable-fixits``
 ``zig``                          ``zig cc`` — Clang underneath, fix-it lines
-``msvc``                         plain ``error C####`` headers, no fix-it lines
+``msvc``                         ``/diagnostics:column``, ``error C####`` headers
 ==============================  ==============================================
 
 The distinction matters in practice: Ubuntu 22.04 ships GCC 11, which rejects
@@ -36,6 +36,7 @@ DIAGNOSTIC_FLAGS = {
     GCC_LEGACY: "-fdiagnostics-parseable-fixits",
     CLANG: "-fdiagnostics-parseable-fixits",
     ZIG: "-fdiagnostics-parseable-fixits",
+    MSVC: "/diagnostics:column",
 }
 
 #: Human-readable mode shown by ``fixcc doctor``.
@@ -44,7 +45,7 @@ DIAGNOSTIC_MODES = {
     GCC_LEGACY: "fixits",
     CLANG: "fixits",
     ZIG: "fixits",
-    MSVC: "inferred",
+    MSVC: "column+inferred",
 }
 
 _VERSION_RE = re.compile(r"(\d+)(?:\.(\d+))?(?:\.(\d+))?")

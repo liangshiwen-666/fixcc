@@ -55,3 +55,53 @@ jobs:
           printf 'int finish2(int n){return n;}\nint main(void){int r = finish(3);return r;}\n' > smoke.c
           fixcc --yes --no-backup smoke.c || [ $? -eq 1 ]
           gcc -fsyntax-only smoke.c
+
+  msvc:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      # cl.exe lives in the Visual Studio developer environment, not on the
+      # default PATH.  This action sets INCLUDE/LIB/PATH for later steps, so
+      # tests/test_msvc_cl.py actually runs against the real compiler.
+      - name: Set up MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e .
+          python -m pip install pyflakes tomli
+
+      - name: Lint
+        run: python -m pyflakes src tests
+
+      - name: Test (real cl.exe)
+        shell: bash
+        run: |
+          set +e
+          cl 2>&1 | head -n 2
+          python -m unittest discover -s tests -v > test.log 2>&1
+          status=$?
+          tail -n 60 test.log
+          if [ "$status" -ne 0 ]; then
+            grep -E "^(FAIL|ERROR):" test.log | head -20 \
+              | sed 's/^/::error title=Test failure::/' || true
+          fi
+          exit $status
+
+      - name: Smoke test (MSVC)
+        shell: cmd
+        run: |
+          python -c "open('smoke.c','w').write('int finish2(int n){return n;}\nint main(void){int r = finish(3);return r - 3;}\n')"
+          fixcc --compiler cl --yes --no-backup --no-color /Fe:smoke.exe smoke.c
+          if errorlevel 2 exit /b 1
+          smoke.exe

@@ -17,9 +17,10 @@ from typing import List, Optional
 
 from ..model import Diagnostic
 
-#: ``file(line,column): error C2065: message``
+#: ``file(line,column): error C2065: message``; the column is optional in
+#: MSVC's classic format (``/diagnostics:classic`` is the default).
 _HEADER_RE = re.compile(
-    r"^(?P<file>.+?)\((?P<line>\d+),(?P<column>\d+)\):\s*"
+    r"^(?P<file>.+?)\((?P<line>\d+)(?:,(?P<column>\d+))?\):\s*"
     r"(?P<kind>fatal error|error|warning)\s+(?P<code>C\d+):\s*(?P<message>.*)$"
 )
 
@@ -40,7 +41,9 @@ def parse_msvc(text: str) -> Optional[List[Diagnostic]]:
                 message=f"{match.group('message')} [{match.group('code')}]",
                 file=match.group("file"),
                 line=int(match.group("line")),
-                byte_column=int(match.group("column")),
+                # Classic MSVC output has no column; inference locates the
+                # identifier on the reported line.
+                byte_column=int(match.group("column") or 1),
             )
         )
     return diagnostics or None

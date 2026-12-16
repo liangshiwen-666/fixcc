@@ -5,6 +5,7 @@ __pycache__/
 .eggs/
 build/
 dist/
+*.obj
 
 # Virtual environments
 .venv/

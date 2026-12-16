@@ -113,10 +113,13 @@ _KNOWN_NAMESPACES = (
     "std", "chrono", "filesystem", "this_thread", "ios", "os", "sys", "net",
 )
 
-#: ``expected ‘,’ or ‘;’ before ‘return’``
+#: ``expected ‘,’ or ‘;’ before ‘return’`` / MSVC's ``missing ';' before``
 _SEMICOLON_RE = re.compile(
-    r"expected\b[^\n]*['‘];['’][^\n]*\bbefore\b", re.IGNORECASE
+    r"(?:expected|missing)\b[^\n]*['‘];['’][^\n]*\bbefore\b", re.IGNORECASE
 )
+
+#: Localized MSVC C2143: ``语法错误: 缺少“;”(在“return”的前面)``
+_LOCALIZED_SEMICOLON_RE = re.compile(r"缺少\s*[“'‘];[”'’]")
 
 #: ``array subscript 5 is above array bounds of 'int[3]'``
 _ARRAY_BOUNDS_RE = re.compile(
@@ -198,7 +201,7 @@ def classify(diagnostic: Diagnostic) -> Optional[Advice]:
             f"include",
         )
 
-    if _SEMICOLON_RE.search(message):
+    if _SEMICOLON_RE.search(message) or _LOCALIZED_SEMICOLON_RE.search(message):
         return Advice(
             "missing-semicolon",
             "the previous statement is missing a ';'; add it at the end of that "

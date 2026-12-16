@@ -92,6 +92,21 @@ class ClassifyTest(unittest.TestCase):
         self.assertIsNone(advice.fixit_text)
         self.assertIn("previous statement", advice.direction)
 
+    def test_msvc_missing_semicolon_english(self):
+        advice = classify(diagnostic("syntax error: missing ';' before 'return' [C2143]"))
+        self.assertEqual(advice.category, "missing-semicolon")
+
+    def test_msvc_missing_semicolon_localized(self):
+        """C2143 and the quoted semicolon are locale-independent."""
+        advice = classify(diagnostic("语法错误: 缺少“;”(在“return”的前面) [C2143]"))
+        self.assertEqual(advice.category, "missing-semicolon")
+
+    def test_msvc_c2143_missing_paren_is_not_a_semicolon(self):
+        """C2143 also covers other missing tokens; only ';' gets this advice."""
+        self.assertIsNone(
+            classify(diagnostic("syntax error: missing ')' before ';' [C2143]"))
+        )
+
     def test_missing_return(self):
         advice = classify(
             diagnostic("control reaches end of non-void function ‘main’")
@@ -202,6 +217,25 @@ class AdviseTest(unittest.TestCase):
             advise([d], {path: source})
             self.assertEqual(d.category, "missing-return")
             self.assertIn("return", d.hint)
+
+    def test_msvc_missing_semicolon_inserts_on_the_previous_line(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = write(
+                folder,
+                "a.c",
+                "int main(void) {\n    int x = 1\n    return x;\n}\n",
+            )
+            source = SourceFile.load(path)
+            d = diagnostic(
+                "语法错误: 缺少“;”(在“return”的前面) [C2143]", path, 3, 5
+            )
+            advise([d], {path: source})
+            self.assertEqual(d.category, "missing-semicolon")
+            fixit = d.fixits[0]
+            self.assertEqual(
+                (fixit.span.line, fixit.span.byte_column, fixit.text),
+                (2, 14, ";"),
+            )
 
 
 if __name__ == "__main__":

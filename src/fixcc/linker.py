@@ -24,6 +24,31 @@ from .model import Diagnostic, FixIt, Span
 #: C++ front end use typographic quotes, some toolchains use plain quotes.
 _UNDEFINED_RE = re.compile(r"undefined reference to [`‘'\"](?P<name>[^’'\"]+)[’'\"]")
 
+#: MSVC linker errors: ``LNK2019`` (unresolved external) and ``LNK1561``
+#: (entry point missing).  Their wording is localized.
+_MSVC_LNK_RE = re.compile(r"LNK(?P<code>\d+)\b")
+
+_MSVC_WORD_RE = re.compile(r"[A-Za-z_?][A-Za-z0-9_?@$]*")
+
+#: English filler around the symbol in ``LNK2019: unresolved external symbol
+#: foo referenced in function main``; localized messages contain only the
+#: symbol and the function name, which are ASCII identifiers.
+_MSVC_LNK_NOISE = frozenset(
+    {
+        "unresolved",
+        "external",
+        "symbol",
+        "referenced",
+        "in",
+        "function",
+        "error",
+        "fatal",
+        "see",
+        "declaration",
+        "and",
+    }
+)
+
 _IDENTIFIER_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 #: Keywords that start a statement, not a definition. Without this guard
@@ -79,7 +104,36 @@ def missing_symbols(output: str) -> List[str]:
     seen: Dict[str, None] = {}
     for match in _UNDEFINED_RE.finditer(output):
         seen.setdefault(match.group("name"), None)
+    for name in _msvc_missing_symbols(output):
+        seen.setdefault(name, None)
     return list(seen)
+
+
+def _msvc_missing_symbols(output: str) -> List[str]:
+    """Symbols named by MSVC's ``LNK2019`` / missing-entry-point errors."""
+    found: List[str] = []
+    for line in output.splitlines():
+        match = _MSVC_LNK_RE.search(line)
+        if not match:
+            continue
+        code = int(match.group("code"))
+        if code == 1561:
+            # "entry point must be defined" — the CRT looked for main().
+            found.append("main")
+            continue
+        if code != 2019:
+            continue
+        for word in _MSVC_WORD_RE.findall(line[match.end() :]):
+            if word.lower() in _MSVC_LNK_NOISE:
+                continue
+            # The C compiler decorates symbols with a leading underscore on
+            # x86; the definition in the source does not carry it.
+            if word.startswith("_"):
+                word = word[1:]
+            if _IDENTIFIER_RE.fullmatch(word):
+                found.append(word)
+            break
+    return found
 
 
 def source_files(paths: Sequence[str]) -> List[str]:

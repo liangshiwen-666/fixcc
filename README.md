@@ -181,7 +181,7 @@ is clean or `--max-rounds` (default 3) is reached. The final line reports
 
 ```
 $ fixcc --version
-fixcc 0.1.0
+fixcc 0.2.0
   python     3.14.4 (CPython)
   platform   Linux-6.6.114.1-microsoft-standard-WSL2-x86_64-with-glibc2.43
   compilers  gcc gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0
@@ -212,7 +212,7 @@ The plan is plain JSON:
 
 ```json
 {
-  "fixcc": "0.1.0",
+  "fixcc": "0.2.0",
   "command": ["gcc", "-fdiagnostics-format=json", "-o", "app", "main.c"],
   "diagnostics": [
     {
@@ -273,7 +273,7 @@ inference and advice layers as the CLI — one data path, two front ends.
 
 ```
 $ fixcc doctor
-fixcc doctor - fixcc 0.1.0
+fixcc doctor - fixcc 0.2.0
 
   ok python     3.14.4  CPython
   ok platform   Linux-6.6.114.1-microsoft-standard-WSL2-x86_64-with-glibc2.43
@@ -363,18 +363,29 @@ Three independent layers, each usable on its own:
 | any GCC | plain stderr | span recovered from the `^~~~` caret marker |
 | Clang | `-fdiagnostics-parseable-fixits` | exact byte ranges (verified live on 21.1.8) |
 | Clang | plain stderr | span recovered from the `^~~~` caret marker |
-| MSVC | `error C2065: ...` | position only; the suggestion is inferred from source |
+| MSVC | `/diagnostics:column` + `error C2065: ...` | exact character columns; the suggestion is inferred from source |
 | anything else | plain stderr | best effort, may find no fixits |
 
-`fixcc` injects `-fdiagnostics-format=json` for GCC and
-`-fdiagnostics-parseable-fixits` for Clang, unless you pass your own
-`-fdiagnostics` flag (disable with `--no-inject`). Versioned binaries such as
-`gcc-15` and `clang++-18` are recognised too.
+`fixcc` injects `-fdiagnostics-format=json` for GCC 14+, uses
+`-fdiagnostics-parseable-fixits` for older GCC and Clang, and adds
+`/diagnostics:column` (plus `/we4013` on the diagnosis pass) for MSVC — unless
+you pass your own `-diagnostics` flag (disable with `--no-inject`). Versioned
+binaries such as `gcc-15` and `clang++-18` are recognised too, and the compiler
+is probed rather than trusted by name alone (macOS's `gcc` is Apple Clang).
 
-> Clang support is implemented against the documented `fix-it:` format and
-> covered by fixtures recorded from real Clang output (`tests/fixtures/clang_*`).
-> It has not been exercised against a live Clang in CI yet — if you hit a
-> difference, please open an issue with `fixcc -v` output.
+Clang is exercised live on the macOS CI runners (Apple Clang) and was verified
+locally on 21.1.8. MSVC has a dedicated `windows-latest` CI job that activates
+the Visual Studio developer environment and runs the real `cl.exe` tests.
+
+For MSVC, slash options are recognised as compiler flags, so this works from
+`cmd` and PowerShell:
+
+```bat
+fixcc --compiler cl /Fe:app.exe main.c
+```
+
+Without extra options fixcc runs `cl /Zs` (syntax-only); pass output flags such
+as `/Fe:` to perform a real build and let fixcc rebuild after a fix.
 
 ### Default diagnosis
 
@@ -478,7 +489,7 @@ See [docs/ROADMAP.md](docs/ROADMAP.md). Short version:
 - [x] Config file (`fixcc.toml` / `[tool.fixcc]`)
 - [x] Grouped summary + linker typo inference
 - [x] Clang support (`-fdiagnostics-parseable-fixits`, fixture-tested)
-- [x] MSVC support (`error C2065` + source inference)
+- [x] MSVC support (real `cl.exe` CI job; `/diagnostics:column`, C4013, linker hints)
 - [x] Inferred suggestions when the compiler offers none (`--max-distance`)
 - [x] Fix/rebuild loop (`--max-rounds`)
 - [ ] `--jobs` / parallel fixcc runs
@@ -507,7 +518,7 @@ module, not a change to the prompter or the rewriter. See
 ```yaml
 repos:
   - repo: https://github.com/liangshiwen-666/fixcc
-    rev: v0.1.0
+    rev: v0.2.0
     hooks:
       - id: fixcc
 ```

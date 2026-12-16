@@ -205,6 +205,22 @@ def _effective_compiler(args: argparse.Namespace) -> str:
     return "gcc"
 
 
+def _is_msvc_option(token: str) -> bool:
+    """True for a ``cl`` option that argparse mistook for an input file.
+
+    MSVC accepts ``/Fe:app.exe``, ``/DDEBUG``, ``/std:c++20`` and friends.
+    argparse only knows ``-`` options, so these arrive in ``args.files``.  A
+    Windows path never starts with ``/`` followed by a letter, and an option
+    such as ``/Fe:app.exe`` is not an existing file.
+    """
+    return (
+        len(token) > 1
+        and token.startswith("/")
+        and token[1].isalpha()
+        and not os.path.isfile(token)
+    )
+
+
 def _build_command(args: argparse.Namespace) -> List[str]:
     """Build the compiler command line.
 
@@ -222,7 +238,16 @@ def _build_command(args: argparse.Namespace) -> List[str]:
         command = list(args.command)
     else:
         extra = list(getattr(args, "extra", None) or [])
-        if not args.files:
+        files = list(getattr(args, "files", None) or [])
+        if family == MSVC:
+            kept = []
+            for token in files:
+                if _is_msvc_option(token):
+                    extra.append(token)
+                else:
+                    kept.append(token)
+            files = kept
+        if not files:
             raise FixCcError("no input files; pass files or use `-- <compiler command>`")
         if extra:
             # The user is driving the compiler: forward every unknown flag and
@@ -231,18 +256,21 @@ def _build_command(args: argparse.Namespace) -> List[str]:
             # resolves symbols that appear before them.
             plain = [flag for flag in extra if not flag.startswith(("-l", "-L"))]
             libs = [flag for flag in extra if flag.startswith(("-l", "-L"))]
-            command = [*driver, *plain, *args.files, *libs]
+            command = [*driver, *plain, *files, *libs]
         elif family == ZIG:
             # zig 0.17's -fsyntax-only fails to rename its temp object.
-            command = [*driver, "-o", os.devnull, *args.files]
+            command = [*driver, "-o", os.devnull, *files]
         else:
             syntax = "/Zs" if family == MSVC else "-fsyntax-only"
-            command = [*driver, syntax, *args.files]
+            command = [*driver, syntax, *files]
 
     if getattr(args, "inject", True) and not getattr(args, "no_inject", False):
         dialect = _diagnostic_family(command[0])
         driver_length = 2 if dialect == ZIG and command[1:2] == ["cc"] else 1
-        already = any(flag.startswith("-fdiagnostics") for flag in command)
+        if dialect == MSVC:
+            already = any(flag.lower().startswith("/diagnostics:") for flag in command)
+        else:
+            already = any(flag.startswith("-fdiagnostics") for flag in command)
         flag = DIAGNOSTIC_FLAGS.get(dialect)
         if flag and not already:
             # Insert after the driver, so 'zig cc' stays intact.
@@ -693,7 +721,13 @@ _MSVS_DROP_PREFIXES = ("/FO", "/FE", "/FD", "/FM", "/FP", "/FI", "/U")
 
 
 def _msvc_diagnosis_command(command_line: Sequence[str]) -> List[str]:
-    """``cl /Zs`` reports syntax errors without producing an object file."""
+    """``cl /Zs`` reports syntax errors without producing an object file.
+
+    Column numbers (``/diagnostics:column``) are needed for exact spans, and
+    C4013 (implicit function declaration) is promoted to an error so a
+    misspelled call such as ``finish()`` is reported at all — GCC and Clang
+    reject implicit declarations by default.
+    """
     result: List[str] = []
     for token in command_line:
         if token in _MSVS_DROP_FLAGS:
@@ -701,8 +735,14 @@ def _msvc_diagnosis_command(command_line: Sequence[str]) -> List[str]:
         if token.upper().startswith(_MSVS_DROP_PREFIXES):
             continue
         result.append(token)
+    additions: List[str] = []
     if not any(token.upper() == "/ZS" for token in result):
-        result.insert(1, "/Zs")
+        additions.append("/Zs")
+    if not any(token.lower().startswith("/diagnostics:") for token in result):
+        additions.append("/diagnostics:column")
+    if not any(token.upper() == "/WE4013" for token in result):
+        additions.append("/we4013")
+    result[1:1] = additions
     return result
 
 
@@ -980,6 +1020,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             if returncode == 0 and not output.strip():
                 # GCC's JSON mode prints "[]" for a clean compile, but clang
                 # and older GCC print nothing at all. Both mean "clean".
+                parser_name = "clean"
+            elif (
+                returncode == 0
+                and parser_name == "none"
+                and _compiler_family(command_line[0]) == MSVC
+            ):
+                # cl prints its banner and the source file names even when
+                # there are no diagnostics.
                 parser_name = "clean"
 
             if args.verbose:
