@@ -6,24 +6,16 @@ every tagged release publishes itself.
 
 ## Before you start
 
-1. **Create the GitHub repository** (if it does not exist yet) and push:
+1. The GitHub repository already exists. Push the current branch:
 
    ```bash
    cd GCC-update
-   git remote add origin git@github.com:liangshiwen-666/fixcc.git
-   git push -u origin main
+   git remote -v
+   git push -u origin master
    ```
 
-2. **Replace the placeholder** `liangshiwen-666/fixcc` in these files with your real
-   repository:
+2. Repository URLs have already been updated to `liangshiwen-666/fixcc`.
 
-   - `README.md` (badge + links)
-   - `pyproject.toml` (`[project.urls]`)
-   - `CHANGELOG.md` (the compare links at the bottom)
-
-   ```bash
-   grep -rl "liangshiwen-666/fixcc" . | xargs sed -i 's|liangshiwen-666/fixcc|liangshiwen-666/fixcc|g'
-   ```
 
 3. **Create a PyPI account** at <https://pypi.org/account/register/> and
   verify your email.
@@ -58,7 +50,7 @@ python -m unittest discover -s tests
 
 git commit -am "release: v0.1.0"
 git tag v0.1.0
-git push origin main --tags
+git push origin master --tags
 ```
 
 Then create a GitHub release for the tag

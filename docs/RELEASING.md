@@ -30,7 +30,7 @@ python -m pyflakes src tests
 # 4. tag and push
 git commit -am "release: v0.1.0"
 git tag v0.1.0
-git push origin main --tags
+git push origin master --tags
 ```
 
 5. Publish the GitHub release for the new tag — `publish.yml` builds the sdist
