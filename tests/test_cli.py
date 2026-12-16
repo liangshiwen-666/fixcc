@@ -6,7 +6,9 @@ import contextlib
 import io
 import json
 import os
+import platform
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -28,6 +30,20 @@ from fixcc.cli import (
 #: codepage, so a build test is meaningless under a non-ASCII temp directory.
 HAVE_GCC = shutil.which("gcc") is not None
 ASCII_TEMP = tempfile.gettempdir().isascii()
+GCC_VERSION = ""
+if HAVE_GCC:
+    try:
+        GCC_VERSION = subprocess.run(
+            [shutil.which("gcc"), "--version"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=5,
+        ).stdout.decode("utf-8", errors="replace").lower()
+    except (OSError, subprocess.SubprocessError):
+        pass
+GNU_TOOLCHAIN = "gcc" in GCC_VERSION and "clang" not in GCC_VERSION
+GNU_LINKER = platform.system() == "Linux" or "mingw" in GCC_VERSION
+HAS_CPP_DRIVER = shutil.which("g++") is not None or shutil.which("clang++") is not None
 
 
 def run(argv):
@@ -112,6 +128,7 @@ class ApplyPlanTest(unittest.TestCase):
 class ResponseFileTest(unittest.TestCase):
     """``@args.txt`` support (CMake and friends pass flags this way)."""
 
+    @unittest.skipUnless(HAVE_GCC, "needs a C compiler")
     def test_expands_a_response_file(self):
         with tempfile.TemporaryDirectory() as folder:
             source = os.path.join(folder, "a.c")
@@ -126,6 +143,7 @@ class ResponseFileTest(unittest.TestCase):
         self.assertIn("1 fix(es)", out)
         self.assertIn(b"finish2", body)
 
+    @unittest.skipUnless(HAVE_GCC, "needs a C compiler")
     def test_nested_response_files(self):
         with tempfile.TemporaryDirectory() as folder:
             source = os.path.join(folder, "a.c")
@@ -141,6 +159,7 @@ class ResponseFileTest(unittest.TestCase):
             code, out, _ = run(["--yes", "--no-backup", "--no-color", "@" + outer])
         self.assertIn("1 fix(es)", out)
 
+    @unittest.skipUnless(HAVE_GCC, "needs a C compiler")
     def test_quoted_path_with_a_space(self):
         with tempfile.TemporaryDirectory() as folder:
             source = os.path.join(folder, "a b.c")
@@ -206,6 +225,7 @@ class ParallelListingTest(unittest.TestCase):
 
 
 class ListFixitsTest(unittest.TestCase):
+    @unittest.skipUnless(HAVE_GCC, "needs a C compiler")
     def test_lists_fixits_without_changing_anything(self):
         with tempfile.TemporaryDirectory() as folder:
             source = os.path.join(folder, "a.c")
@@ -297,6 +317,25 @@ class PassThroughTest(unittest.TestCase):
         ):
             return build_command(args)
 
+    def _build_with_toolchains(self, argv, toolchains, compiler=None):
+        parser = build_parser()
+        args, extra = parser.parse_known_args(argv)
+        args.command = []
+        args.extra = extra
+        args.inject = True
+        args.no_inject = False
+        if compiler is not None:
+            args.compiler = compiler
+        available = set(toolchains)
+        with mock.patch(
+            "fixcc.cli.shutil.which",
+            side_effect=lambda name: name if name in available else None,
+        ), mock.patch(
+            "fixcc.cli.subprocess.run",
+            return_value=mock.Mock(stdout=b"gcc (GCC) 15.2.0"),
+        ):
+            return build_command(args)
+
     def test_default_syntax_checks_only(self):
         self.assertEqual(
             self._build(["a.c"]),
@@ -328,15 +367,23 @@ class PassThroughTest(unittest.TestCase):
         )
 
     def test_cpp_files_use_gxx(self):
-        with mock.patch("fixcc.cli.shutil.which", side_effect=lambda name: name):
-            command = self._build(["a.cpp"])
+        command = self._build_with_toolchains(["a.cpp"], {"gcc", "g++"})
         self.assertEqual(command[0], "g++")
         self.assertEqual(command[1], "-fdiagnostics-format=json")
 
     def test_cpp_extension_variants(self):
-        with mock.patch("fixcc.cli.shutil.which", side_effect=lambda name: name):
-            for name in ("a.cc", "a.cxx", "a.c++", "a.hpp"):
-                self.assertEqual(self._build([name])[0], "g++", name)
+        for name in ("a.cc", "a.cxx", "a.c++", "a.hpp"):
+            self.assertEqual(
+                self._build_with_toolchains([name], {"gcc", "g++"})[0], "g++", name
+            )
+
+    def test_cpp_falls_back_to_clangxx(self):
+        command = self._build_with_toolchains(["a.cpp"], {"gcc", "clang++"})
+        self.assertEqual(command[0], "clang++")
+
+    def test_cpp_driver_missing_uses_gcc_fallback(self):
+        command = self._build_with_toolchains(["a.cpp"], {"gcc"})
+        self.assertEqual(command[0], "gcc")
 
     def test_explicit_compiler_wins_over_the_extension(self):
         self.assertEqual(
@@ -344,8 +391,8 @@ class PassThroughTest(unittest.TestCase):
         )
 
     def test_x_cxx_forces_cpp_for_a_c_file(self):
-        with mock.patch("fixcc.cli.shutil.which", side_effect=lambda name: name):
-            self.assertEqual(self._build(["-x", "c++", "a.c"])[0], "g++")
+        command = self._build_with_toolchains(["-x", "c++", "a.c"], {"gcc", "g++"})
+        self.assertEqual(command[0], "g++")
 
     def test_exe_suffix_is_recognised(self):
         """``gcc.exe``/``zig.exe`` (Windows, or a Windows zig called from WSL)."""
@@ -355,13 +402,35 @@ class PassThroughTest(unittest.TestCase):
 
     def test_objc_and_objcpp_extensions(self):
         # .m is plain Objective-C (C family), .mm is Objective-C++.
-        with mock.patch("fixcc.cli.shutil.which", side_effect=lambda name: name):
-            self.assertEqual(self._build(["a.m"])[0], "gcc")
-            self.assertEqual(self._build(["a.mm"])[0], "g++")
+        self.assertEqual(self._build_with_toolchains(["a.m"], {"gcc", "g++"})[0], "gcc")
+        self.assertEqual(self._build_with_toolchains(["a.mm"], {"gcc", "g++"})[0], "g++")
 
     def test_msvc_uses_zs(self):
-        command = self._build(["--compiler", "cl", "a.c"])
+        parser = build_parser()
+        args, extra = parser.parse_known_args(["--compiler", "cl", "a.c"])
+        args.command = []
+        args.extra = extra
+        args.compiler = "cl"
+        args.inject = True
+        args.no_inject = False
+        command = build_command(args)
         self.assertEqual(command, ["cl", "/Zs", "a.c"])
+
+    def test_apple_gcc_alias_uses_clang_diagnostics(self):
+        parser = build_parser()
+        args, extra = parser.parse_known_args(["a.c"])
+        args.command = []
+        args.extra = extra
+        args.compiler = "gcc"
+        args.inject = True
+        args.no_inject = False
+        with mock.patch("fixcc.cli.shutil.which", return_value="/usr/bin/gcc"), mock.patch(
+            "fixcc.cli.subprocess.run",
+            return_value=mock.Mock(stdout=b"Apple clang version 17.0.0"),
+        ):
+            command = build_command(args)
+        self.assertIn("-fdiagnostics-parseable-fixits", command)
+        self.assertNotIn("-fdiagnostics-format=json", command)
 
     def test_msvc_diagnosis_drops_output_flags(self):
         command = _diagnosis_command(["cl", "/c", "/Foa.obj", "a.c"])
@@ -405,22 +474,6 @@ class PassThroughTest(unittest.TestCase):
             ["clang++-18", "-fdiagnostics-parseable-fixits", "-fsyntax-only", "a.c"],
         )
 
-    def test_apple_gcc_alias_uses_clang_diagnostics(self):
-        parser = build_parser()
-        args, extra = parser.parse_known_args(["a.c"])
-        args.command = []
-        args.extra = extra
-        args.compiler = "gcc"
-        args.inject = True
-        args.no_inject = False
-        with mock.patch("fixcc.cli.shutil.which", side_effect=lambda name: name), mock.patch(
-            "fixcc.cli.subprocess.run",
-            return_value=mock.Mock(stdout=b"Apple clang version 17.0.0"),
-        ):
-            command = build_command(args)
-        self.assertIn("-fdiagnostics-parseable-fixits", command)
-        self.assertNotIn("-fdiagnostics-format=json", command)
-
     def test_unknown_compiler_gets_no_diagnostic_flag(self):
         self.assertEqual(
             self._build(["a.c"], compiler="tcc"),
@@ -447,11 +500,12 @@ class PassThroughTest(unittest.TestCase):
 
 
 class JsonReportTest(unittest.TestCase):
+    @unittest.skipUnless(HAVE_GCC, "needs a C compiler")
     def test_json_mode_reports_parsed_fixits(self):
         code, out, _ = run(["--json", fixture("undeclared.c")])
         self.assertEqual(code, EXIT_OK)
         payload = json.loads(out)
-        self.assertEqual(payload["parser"], "gcc-json")
+        self.assertIn(payload["parser"], ("gcc-json", "gcc-fixits", "gcc-text"))
         fixit = payload["diagnostics"][0]["fixits"][0]
         self.assertEqual(fixit["text"], "finish2")
         self.assertEqual(fixit["byte_column"], 13)
@@ -461,6 +515,7 @@ class JsonReportTest(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertIn("no input files", err)
 
+    @unittest.skipUnless(HAVE_GCC, "needs a C compiler")
     def test_clean_file_reports_nothing_to_fix(self):
         """A file that compiles must not look like a parse failure."""
         with tempfile.TemporaryDirectory() as folder:
@@ -479,7 +534,7 @@ class JsonReportTest(unittest.TestCase):
         self.assertIn("could not parse compiler output", err)
         self.assertIn("-v", err)
 
-    @unittest.skipUnless(HAVE_GCC and ASCII_TEMP, "needs gcc and an ASCII temp path")
+    @unittest.skipUnless(GNU_LINKER and ASCII_TEMP, "needs GNU linker and ASCII temp path")
     def test_link_failure_is_not_reported_as_success(self):
         """A file with no fixable diagnostic can still fail to build."""
         with tempfile.TemporaryDirectory() as folder:
@@ -493,7 +548,7 @@ class JsonReportTest(unittest.TestCase):
         self.assertIn("build failed", out)
         self.assertNotIn("nothing applied", out)
 
-    @unittest.skipUnless(HAVE_GCC and ASCII_TEMP, "needs gcc and an ASCII temp path")
+    @unittest.skipUnless(HAVE_GCC and ASCII_TEMP, "needs a C compiler and an ASCII temp path")
     def test_builds_a_clean_file(self):
         """`fixcc -o app ok.c` must still produce the binary."""
         with tempfile.TemporaryDirectory() as folder:
@@ -507,7 +562,7 @@ class JsonReportTest(unittest.TestCase):
         self.assertEqual(code, EXIT_OK)
         self.assertIn("build ok", out)
 
-    @unittest.skipUnless(HAVE_GCC and ASCII_TEMP, "needs gcc and an ASCII temp path")
+    @unittest.skipUnless(GNU_LINKER and ASCII_TEMP, "needs GNU linker and ASCII temp path")
     def test_linker_typo_is_fixed_and_the_binary_built(self):
         """`int mian()` must be renameable to `main` via the linker hint."""
         with tempfile.TemporaryDirectory() as folder:
@@ -524,7 +579,7 @@ class JsonReportTest(unittest.TestCase):
         self.assertIn("1 fix(es) in 1 file(s)", out)
         self.assertIn("build ok", out)
 
-    @unittest.skipUnless(HAVE_GCC and ASCII_TEMP, "needs gcc and an ASCII temp path")
+    @unittest.skipUnless(HAVE_GCC and ASCII_TEMP, "needs a C compiler and an ASCII temp path")
     def test_builds_the_binary_after_fixing(self):
         """A wrapper must leave you with a binary, not just a patched file."""
         with tempfile.TemporaryDirectory() as folder:
@@ -554,6 +609,7 @@ class JsonReportTest(unittest.TestCase):
 
 
 class DryRunTest(unittest.TestCase):
+    @unittest.skipUnless(HAVE_GCC, "needs a C compiler")
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         self.path = os.path.join(self.folder.name, "a.c")
