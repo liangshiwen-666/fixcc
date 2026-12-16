@@ -46,6 +46,38 @@ _DID_YOU_MEAN_RE = re.compile(
     r"did you mean ['‘](?P<text>[^'’]*)['’]", re.IGNORECASE
 )
 
+_OCTAL_RE = re.compile(r"\\([0-7]{3})")
+
+
+def _unescape(raw: str) -> str:
+    """Decode C-style escapes in a fix-it line (``\\346``, ``\\"``, ``\\\\``).
+
+    Clang octal-escapes non-ASCII bytes in the file name and quotes in the
+    replacement text.  Quote-free identifiers still need the file name, or the
+    fix-it cannot be matched to its diagnostic.
+    """
+    out = bytearray()
+    index = 0
+    length = len(raw)
+    while index < length:
+        char = raw[index]
+        if char == "\\" and index + 1 < length:
+            rest = raw[index + 1 :]
+            octal = _OCTAL_RE.match(raw, index)
+            if octal:
+                out.append(int(octal.group(1), 8))
+                index += 4
+                continue
+            following = rest[0]
+            simple = {"n": 10, "t": 9, "r": 13, "\\": 92, '"': 34}
+            if following in simple:
+                out.append(simple[following])
+                index += 2
+                continue
+        out.extend(char.encode("utf-8"))
+        index += 1
+    return out.decode("utf-8", errors="replace")
+
 
 def _byte_column(content: str, char_index: int) -> int:
     """Convert a 0-based character index into a 1-based byte column."""
@@ -155,7 +187,7 @@ def parse_gcc_fixits(text: str) -> Optional[List[Diagnostic]]:
         match = _FIXIT_RE.match(line.strip())
         if not match:
             continue
-        file_name = match.group("file")
+        file_name = _unescape(match.group("file"))
         start_line = int(match.group("l1"))
         start_col = int(match.group("c1"))
         end_line = int(match.group("l2"))
@@ -165,18 +197,25 @@ def parse_gcc_fixits(text: str) -> Optional[List[Diagnostic]]:
             continue
         length = max(end_col - start_col, 0)
 
-        # Attach to the closest preceding diagnostic for the same file.
+        # Attach to the closest preceding error/warning for the same file.
+        # Clang prints the fix-it line after its trailing note ("'finish2'
+        # declared here"), not directly after the error it belongs to.
         target = None
+        fallback = None
         for position in range(len(orders) - 1, -1, -1):
             if orders[position] <= line_index and diagnostics[position].file == file_name:
-                target = diagnostics[position]
-                break
+                fallback = diagnostics[position]
+                if diagnostics[position].kind in ("error", "warning"):
+                    target = diagnostics[position]
+                    break
+        if target is None:
+            target = fallback
         if target is None:
             continue
 
         candidate = FixIt(
             span=Span(file_name, start_line, start_col, length),
-            text=match.group("text"),
+            text=_unescape(match.group("text")),
             origin="gcc-fixits",
         )
         # A fix-it line carries the authoritative range, so it replaces any

@@ -977,6 +977,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             # build stops at the first error).
             returncode, output = _run(diag_command)
             diagnostics, parser_name = parse_auto(output)
+            if returncode == 0 and not output.strip():
+                # GCC's JSON mode prints "[]" for a clean compile, but clang
+                # and older GCC print nothing at all. Both mean "clean".
+                parser_name = "clean"
 
             if args.verbose:
                 sys.stdout.write(output)

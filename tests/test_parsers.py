@@ -173,25 +173,42 @@ class ClangTest(unittest.TestCase):
         _, name = parse_auto(read_fixture("clang_fixits.txt"))
         self.assertEqual(name, "gcc-fixits")
 
-    def test_fixit_attached_to_a_note(self):
-        """Clang reports 'note: did you mean ...' with the fix-it line."""
+    def test_clang_puts_the_fixit_after_the_declared_here_note(self):
+        """Real clang output: fix-it follows a later note, belongs to the error."""
         text = (
-            "a.c:2:13: error: call to undeclared function 'finish'; ISO C99 "
+            "/tmp/a.c:14:13: error: call to undeclared function 'finish'; ISO C99 "
             "and later do not support implicit function declarations "
             "[-Wimplicit-function-declaration]\n"
-            "    2 | int main(void){int r = finish(3);return r;}\n"
+            "   14 |     int r = finish(start + end);\n"
             "      |             ^\n"
-            "a.c:2:13: note: did you mean 'finish2'?\n"
-            "    2 | int main(void){int r = finish(3);return r;}\n"
-            "      |             ^~~~~~\n"
-            "      |             finish2\n"
-            'fix-it:"a.c":{2:13-2:19}:"finish2"\n'
+            "/tmp/a.c:14:13: note: did you mean 'finish2'?\n"
+            "/tmp/a.c:5:5: note: 'finish2' declared here\n"
+            "    5 | int finish2(int n)\n"
+            "      |     ^\n"
+            "      |     finish2\n"
+            'fix-it:"/tmp/a.c":{14:13-14:19}:"finish2"\n'
+            "1 error generated.\n"
+        )
+        diagnostics = parse_gcc_fixits(text)
+        self.assertEqual(diagnostics[0].kind, "error")
+        self.assertEqual(len(diagnostics[0].fixits), 1)
+        fixit = diagnostics[0].fixits[0]
+        self.assertEqual(fixit.text, "finish2")
+        self.assertEqual((fixit.span.line, fixit.span.byte_column), (14, 13))
+
+    def test_octal_escaped_fixit_filename(self):
+        """Clang octal-escapes non-ASCII bytes in the fix-it file name."""
+        text = (
+            "/tmp/\u6881/a.c:2:13: error: 'foo' undeclared; did you mean 'bar'?\n"
+            "    2 | int x = foo;\n"
+            "      |         ^~~\n"
+            'fix-it:"/tmp/\\346\\242\\201/a.c":{2:9-2:12}:"bar"\n'
         )
         diagnostics = parse_gcc_fixits(text)
         fixits = [f for d in diagnostics for f in d.fixits]
         self.assertEqual(len(fixits), 1)
-        self.assertEqual(fixits[0].text, "finish2")
-        self.assertEqual((fixits[0].span.byte_column, fixits[0].span.byte_length), (13, 6))
+        self.assertEqual(fixits[0].text, "bar")
+        self.assertEqual(fixits[0].span.file, "/tmp/\u6881/a.c")
 
     def test_span_targets_the_right_bytes(self):
         source = SourceFile("a.c", b"// 1\n// 2\name += 1;\n")

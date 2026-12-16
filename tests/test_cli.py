@@ -506,9 +506,11 @@ class PassThroughTest(unittest.TestCase):
         args.extra = extra
         args.inject = True
         args.no_inject = False
-        self.assertEqual(
-            build_command(args), ["gcc", "-fdiagnostics-format=json", "-o", "app", "a.c"]
-        )
+        with mock.patch("fixcc.cli._diagnostic_family", return_value="gcc"):
+            self.assertEqual(
+                build_command(args),
+                ["gcc", "-fdiagnostics-format=json", "-o", "app", "a.c"],
+            )
 
 
 class JsonReportTest(unittest.TestCase):
@@ -620,7 +622,9 @@ class JsonReportTest(unittest.TestCase):
             path = os.path.join(folder, "a.c")
             with open(path, "w", encoding="utf-8") as handle:
                 handle.write("int main(void) { return wibble(1); }\n")
-            code, out, _ = run([path])
+            # GCC < 14 treats an implicit declaration as a warning; make it an
+            # error so the exit code is the same across compiler versions.
+            code, out, _ = run(["-Werror", path])
         # The build failed and nothing was applied.
         self.assertEqual(code, 2)
         self.assertIn("none fixable", out)

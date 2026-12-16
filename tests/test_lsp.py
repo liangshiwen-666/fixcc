@@ -87,10 +87,9 @@ class UriTest(unittest.TestCase):
             path = os.path.join(folder, "a b.c")
             with open(path, "w", encoding="utf-8") as handle:
                 handle.write("int main(void) { return 0; }\n")
-            self.assertEqual(
-                os.path.normpath(_uri_to_path(_path_to_uri(path))),
-                os.path.normpath(path),
-            )
+            # samefile: /tmp /var are symlinks on some systems (macOS resolves
+            # /var -> /private/var in Path.resolve()).
+            self.assertTrue(os.path.samefile(path, _uri_to_path(_path_to_uri(path))))
 
 
 @unittest.skipUnless(HAVE_GCC and ASCII_TEMP, "needs gcc and an ASCII temp path")
